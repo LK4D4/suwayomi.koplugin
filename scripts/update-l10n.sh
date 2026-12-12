@@ -75,7 +75,7 @@ xgettext \
     --sort-output \
     --no-location \
     --package-name="Suwayomi Client for KOReader" \
-    --package-version="1.4.1" \
+    --package-version="1.4.2" \
     --msgid-bugs-address="https://github.com/Suwayomi/Suwayomi-Server/issues" \
     --keyword=_ \
     --keyword=I18n.t:1 \
