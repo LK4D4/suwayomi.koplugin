@@ -95,16 +95,27 @@ local safe_log_keys = {
     code_type = true,
     delay_seconds = true,
     elapsed_ms = true,
+    error_kind = true,
     event = true,
+    failure_reason = true,
     ok = true,
     operation = true,
     plugin = true,
     request_bytes = true,
     response_bytes = true,
     same_origin = true,
+    stage = true,
     status = true,
     status_code = true,
     success = true,
+}
+
+local KOREADER_DBG_EVENTS = {
+    error = true,
+    parse_error = true,
+    transport_failure = true,
+    http_status = true,
+    non_numeric_status = true,
 }
 
 local function isSafeLogKey(key)
@@ -185,6 +196,17 @@ end
 function Debug.log(event)
     event = event or {}
     if not shouldLog(event) then
+        if KOREADER_DBG_EVENTS[event.event] then
+            local loaded_logger = loadLogger()
+            if loaded_logger and loaded_logger.dbg then
+                local dbg_event = {}
+                for key, value in pairs(event) do
+                    dbg_event[key] = value
+                end
+                dbg_event.plugin = dbg_event.plugin or "suwayomi"
+                pcall(loaded_logger.dbg, "Suwayomi " .. formatEvent(dbg_event))
+            end
+        end
         return
     end
 

@@ -476,4 +476,41 @@ describe("suwayomi/api/parsers", function()
         assert.is_nil(scalar_bulk)
         assert.are.equal("Suwayomi server returned invalid chapter data.", scalar_bulk_error)
     end)
+
+    it("deduplicates duplicate per-manga categories in Library responses while keeping strict validation", function()
+        local library = assert(parsers.parseLibraryMangaResponse([[
+            { "data": { "mangas": {
+                "totalCount": 1,
+                "pageInfo": { "hasNextPage": false },
+                "nodes": [
+                    {
+                        "id": 17,
+                        "title": "Duplicate Cat",
+                        "categories": { "nodes": [
+                            { "id": 2, "name": "Reading", "order": 1 },
+                            { "id": 2, "name": "Reading", "order": 1 },
+                            { "id": 5, "name": "Completed", "order": 2 }
+                        ] }
+                    }
+                ]
+            } } }
+        ]], true))
+        assert.are.equal(1, #library.manga)
+        assert.are.same({
+            { id = "2", name = "Reading", order = 1 },
+            { id = "5", name = "Completed", order = 2 },
+        }, library.manga[1].categories)
+
+        local invalid, err = parsers.parseLibraryMangaResponse([[
+            { "data": { "mangas": {
+                "totalCount": 1,
+                "pageInfo": { "hasNextPage": false },
+                "nodes": [
+                    { "id": 17, "title": "Bad Cat", "categories": { "nodes": [ { "name": "No ID" } ] } }
+                ]
+            } } }
+        ]], true)
+        assert.is_nil(invalid)
+        assert.are.equal("Suwayomi server returned invalid manga categories.", err)
+    end)
 end)

@@ -14,12 +14,18 @@ local SubprocessJob = require("suwayomi/subprocess/job")
 local RequestWorker = {}
 local LIBRARY_TOO_LARGE_ERROR = "Suwayomi library is too large to load at once."
 
-local function incompleteLibraryLoad(reason)
-    return {
+local function incompleteLibraryLoad(reason, details)
+    local failure = {
         ok = false,
         error_kind = "incomplete",
         error = reason or "Suwayomi server returned an incomplete library.",
     }
+    if type(details) == "table" then
+        failure.stage = details.stage
+        failure.status_code = details.status_code
+        failure.failure_reason = details.failure_reason
+    end
+    return failure
 end
 
 local function fetchLibraryMangaPages(credentials, categories)
@@ -37,7 +43,11 @@ local function fetchLibraryMangaPages(credentials, categories)
             require_complete = true,
         })
         if type(result) ~= "table" or result.ok ~= true then
-            return incompleteLibraryLoad(type(result) == "table" and result.error or nil)
+            return incompleteLibraryLoad(type(result) == "table" and result.error or nil, {
+                stage = "library_manga",
+                status_code = type(result) == "table" and result.status_code or nil,
+                failure_reason = (type(result) == "table" and result.error_kind) or "manga_page_failed",
+            })
         end
         local page_manga = result.manga
         local total = result.total_count
@@ -45,38 +55,40 @@ local function fetchLibraryMangaPages(credentials, categories)
             or total < 0 or total > 9007199254740991 or total ~= math.floor(total)
             or type(result.has_next_page) ~= "boolean"
             or (total_count ~= nil and total_count ~= total) then
-            return incompleteLibraryLoad()
+            return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "invalid_pagination" })
         end
         total_count = total
         snapshot.total_count = total_count
         if #all_manga == 0 then
             snapshot.arrivals_supported = result.arrivals_supported
         elseif snapshot.arrivals_supported ~= result.arrivals_supported then
-            return incompleteLibraryLoad()
+            return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "arrivals_capability_changed" })
         end
         if not result_bytes then result_bytes = #json.encode(snapshot) end
         if #page_manga > page_size or #all_manga + #page_manga > total_count then
-            return incompleteLibraryLoad()
+            return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "page_overflow" })
         end
         for _, manga in ipairs(page_manga) do
             if type(manga) ~= "table" or manga.id == nil or seen[tostring(manga.id)] then
-                return incompleteLibraryLoad()
+                return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "duplicate_manga_id" })
             end
             seen[tostring(manga.id)] = true
             result_bytes = result_bytes + #json.encode(manga) + (#all_manga > 0 and 1 or 0)
             if result_bytes > limit then
-                return { ok = false, error_kind = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
+                return { ok = false, error_kind = "too_large", stage = "library_manga",
+                    failure_reason = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
             end
             all_manga[#all_manga + 1] = manga
         end
         if result_bytes > limit then
-            return { ok = false, error_kind = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
+            return { ok = false, error_kind = "too_large", stage = "library_manga",
+                failure_reason = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
         end
         if #all_manga == total_count and result.has_next_page == false then
             return snapshot
         end
         if #page_manga < page_size or #all_manga == total_count or result.has_next_page == false then
-            return incompleteLibraryLoad()
+            return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "continuation_mismatch" })
         end
     end
 end
@@ -84,7 +96,11 @@ end
 local function fetchLibrarySnapshot(credentials, filters)
     local result = SuwayomiAPI.fetchCategories(credentials, { require_complete = true })
     if type(result) ~= "table" or result.ok ~= true or type(result.categories) ~= "table" then
-        return incompleteLibraryLoad(type(result) == "table" and result.error or nil)
+        return incompleteLibraryLoad(type(result) == "table" and result.error or nil, {
+            stage = "categories",
+            status_code = type(result) == "table" and result.status_code or nil,
+            failure_reason = (type(result) == "table" and result.error_kind) or "categories_failed",
+        })
     end
     local snapshot = fetchLibraryMangaPages(credentials, result.categories)
     if not snapshot.ok then return snapshot end
@@ -108,7 +124,8 @@ local function fetchLibrarySnapshot(credentials, filters)
     end
     loadBatch()
     if #json.encode(snapshot) > (tonumber(SubprocessJob.max_result_bytes) or 4 * 1024 * 1024) then
-        return { ok = false, error_kind = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
+        return { ok = false, error_kind = "too_large", stage = "snapshot_size",
+            failure_reason = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
     end
     return snapshot
 end
@@ -118,6 +135,8 @@ local function normalizeResult(result)
     if type(result) ~= "table" then
         return {
             ok = false,
+            error_kind = "worker_result_missing",
+            failure_reason = "worker_result_missing",
             error = "Could not complete network request.",
         }
     end
@@ -177,6 +196,8 @@ function RequestWorker:run(credentials, request, result_path)
     if not ok then
         result = {
             ok = false,
+            error_kind = "worker_exception",
+            failure_reason = "worker_exception",
             error = tostring(result),
         }
     end

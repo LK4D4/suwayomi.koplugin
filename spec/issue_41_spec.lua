@@ -47,6 +47,9 @@ describe("GraphQL source failures through the downloader", function()
         package.loaded.ltn12 = { source = { string = function(value) return value end } }
         package.loaded["socket.http"] = { request = function(options)
             if options.url:match("/login%.html$") then
+                if options.method == "GET" then
+                    return 1, 200, {}
+                end
                 counts.login = counts.login + 1
                 return 1, 303, { ["set-cookie"] = "JSESSIONID=fixture; Path=/" }
             end

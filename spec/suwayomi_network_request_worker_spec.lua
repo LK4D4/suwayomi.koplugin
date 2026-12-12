@@ -277,6 +277,8 @@ describe("suwayomi/network/request_worker", function()
 
         assert.are.same({
             ok = false,
+            error_kind = "worker_result_missing",
+            failure_reason = "worker_result_missing",
             error = "Could not complete network request.",
         }, Worker:readResult("/settings/missing.json"))
 
@@ -284,6 +286,8 @@ describe("suwayomi/network/request_worker", function()
 
         assert.are.same({
             ok = false,
+            error_kind = "worker_result_missing",
+            failure_reason = "worker_result_missing",
             error = "Could not complete network request.",
         }, Worker:readResult("/settings/malformed.json"))
     end)
@@ -320,7 +324,38 @@ describe("suwayomi/network/request_worker", function()
 
         assert.are.same({
             ok = false,
+            error_kind = "worker_result_missing",
+            failure_reason = "worker_result_missing",
             error = "Could not complete network request.",
         }, Worker:readResult("/settings/oversized.json"))
+    end)
+
+    it("records stage, failure_reason, and status_code on Library snapshot failures", function()
+        local api = require("suwayomi/api")
+        local worker = require("suwayomi/network/request_worker")
+
+        api.fetchCategories = function()
+            return { ok = false, error = "Authentication failed.", status_code = 401 }
+        end
+        local cat_fail = worker:run({}, { action = "fetch_library_snapshot" }, "/settings/cat_fail.json")
+        assert.is_false(cat_fail.ok)
+        assert.are.equal("categories", cat_fail.stage)
+        assert.are.equal("incomplete", cat_fail.error_kind)
+        assert.are.equal("categories_failed", cat_fail.failure_reason)
+        assert.are.equal(401, cat_fail.status_code)
+
+        api.fetchCategories = function() return { ok = true, categories = {} } end
+        api.fetchLibraryManga = function()
+            return { ok = false, error = "Connection timed out while waiting for Suwayomi." }
+        end
+        local manga_fail = worker:run({}, { action = "fetch_library_snapshot" }, "/settings/manga_fail.json")
+        assert.is_false(manga_fail.ok)
+        assert.are.equal("library_manga", manga_fail.stage)
+        assert.are.equal("manga_page_failed", manga_fail.failure_reason)
+
+        local dup = snapshotWithPages({ libraryPage(1, 100, 102, true), libraryPage(100, 101, 102, false) })
+        assert.is_false(dup.ok)
+        assert.are.equal("library_manga", dup.stage)
+        assert.are.equal("duplicate_manga_id", dup.failure_reason)
     end)
 end)

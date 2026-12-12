@@ -492,6 +492,7 @@ describe("suwayomi/api facade", function()
         ["null list entry"] = [[{"data":{"mangas":{"totalCount":2,"pageInfo":{"hasNextPage":false},"nodes":[{"id":17},null]}}}]],
         ["invalid identity"] = [[{"data":{"mangas":{"totalCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{"id":false}]}}}]],
         ["partial GraphQL result"] = [[{"errors":[{"message":"Unavailable"}],"data":{"mangas":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}]],
+        ["duplicate manga identities"] = [[{"data":{"mangas":{"totalCount":2,"pageInfo":{"hasNextPage":false},"nodes":[{"id":17},{"id":17}]}}}]],
     }) do
         it("rejects incomplete Library data with " .. name, function()
             install_graphql_stub(body)

@@ -70,6 +70,8 @@ function RequestJob.start(options)
             if options.on_finish then
                 options.on_finish({
                     ok = false,
+                    error_kind = "timeout",
+                    failure_reason = "request_timeout",
                     error = options.timeout_message or "Network request timed out.",
                 })
             end
@@ -79,6 +81,8 @@ function RequestJob.start(options)
             if options.on_finish then
                 options.on_finish({
                     ok = false,
+                    error_kind = "start_failed",
+                    failure_reason = "subprocess_start_failed",
                     error = err or "Could not start network request.",
                 })
             end

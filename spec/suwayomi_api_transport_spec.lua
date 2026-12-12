@@ -87,6 +87,9 @@ describe("suwayomi/api/transport", function()
                 assert.is_nil(options.headers.Authorization)
                 assert.is_false(options.redirect)
                 if options.url == "https://suwayomi.example/login.html" then
+                    if options.method == "GET" then
+                        return 1, 200, {}
+                    end
                     logins = logins + 1
                     assert.are.equal("user=alice%2Breader&pass=secret%26word", options.source)
                     return 1, 303, { ["set-cookie"] = "JSESSIONID=session-one; Path=/; HttpOnly", location = "/" }
@@ -115,6 +118,7 @@ describe("suwayomi/api/transport", function()
         package.preload["ssl.https"] = function()
             return { request = function(options)
                 if options.url:match("/login%.html$") then
+                    if options.method == "GET" then return 1, 200, {} end
                     logins = logins + 1
                     return 1, 303, { ["set-cookie"] = "JSESSIONID=session-" .. logins .. "; Path=/" }
                 end
@@ -145,6 +149,7 @@ describe("suwayomi/api/transport", function()
         package.preload["ssl.https"] = function()
             return { request = function(options)
                 if options.url:match("/login%.html$") then
+                    if options.method == "GET" then return 1, 200, {} end
                     logins = logins + 1
                     return 1, 303, { ["set-cookie"] = "JSESSIONID=session-" .. logins .. "; Path=/" }
                 end
@@ -182,6 +187,7 @@ describe("suwayomi/api/transport", function()
         package.preload["ssl.https"] = function()
             return { request = function(options)
                 if options.url:match("/login%.html$") then
+                    if options.method == "GET" then return 1, 200, {} end
                     logins = logins + 1
                     return 1, 303, { ["set-cookie"] = "JSESSIONID=expired; Path=/" }
                 end
@@ -204,6 +210,10 @@ describe("suwayomi/api/transport", function()
         local requests = 0
         package.preload["ssl.https"] = function()
             return { request = function(options)
+                if options.method == "GET" then
+                    assert.truthy(options.url:match("/login%.html$"))
+                    return 1, 200, {}
+                end
                 requests = requests + 1
                 assert.truthy(options.url:match("/login%.html$"))
                 options.sink("<html>Invalid username or password</html>")
@@ -225,6 +235,7 @@ describe("suwayomi/api/transport", function()
         package.preload["ssl.https"] = function()
             return { request = function(options)
                 if options.url:match("/login%.html$") then
+                    if options.method == "GET" then return 1, 200, {} end
                     logins = logins + 1
                     return 1, 303, { ["set-cookie"] = "JSESSIONID=valid; Path=/" }
                 end
@@ -249,6 +260,7 @@ describe("suwayomi/api/transport", function()
         package.preload["ssl.https"] = function()
             return { request = function(options)
                 if options.url:match("/login%.html$") then
+                    if options.method == "GET" then return 1, 200, {} end
                     return 1, 303, { ["set-cookie"] = "JSESSIONID=valid; Path=/" }
                 end
                 calls = calls + 1
@@ -280,6 +292,7 @@ describe("suwayomi/api/transport", function()
         package.preload["ssl.https"] = function()
             return { request = function(options)
                 if options.url:match("/login%.html$") then
+                    if options.method == "GET" then return 1, 200, {} end
                     logins = logins + 1
                     assert.is_nil(options.headers.Cookie)
                     return 1, 303, { ["set-cookie"] = "JSESSIONID=session-" .. logins .. "; Path=/" }
@@ -312,6 +325,7 @@ describe("suwayomi/api/transport", function()
         package.preload["ssl.https"] = function()
             return { request = function(options)
                 if options.url:match("/login%.html$") then
+                    if options.method == "GET" then return 1, 200, {} end
                     logins = logins + 1
                     return 1, 303, { ["set-cookie"] = "JSESSIONID=session-" .. logins .. "; Path=/" }
                 end
@@ -1263,6 +1277,129 @@ describe("suwayomi/api/transport", function()
         assert.are.equal("Connection timed out while downloading chapter archive.", result.error)
         assert.is_true(result.retryable)
         assert.is_nil(io.open(target_path, "rb"))
+    end)
+
+    it("supports session-bound CSRF tokens for Simple Login and allows null GraphQL errors", function()
+        install_ltn12()
+        local credentials = valid_credentials()
+        credentials.auth_method = "simple_login"
+        local post_body, post_cookie, protected_cookie
+        package.preload["ssl.https"] = function()
+            return { request = function(options)
+                if options.url:match("/login%.html$") and options.method == "GET" then
+                    assert.is_nil(options.headers.Cookie)
+                    assert.is_nil(options.headers.Authorization)
+                    options.sink('<form><input type="hidden" name="csrf-token" value="tok-123+abc"/></form>')
+                    return 1, 200, { ["set-cookie"] = "JSESSIONID=pre-session; Path=/; HttpOnly; SameSite=Strict" }
+                end
+                if options.url:match("/login%.html$") and options.method == "POST" then
+                    post_cookie = options.headers.Cookie
+                    post_body = options.source
+                    return 1, 303, { ["set-cookie"] = "JSESSIONID=authed-session; Path=/; HttpOnly" }
+                end
+                protected_cookie = options.headers.Cookie
+                options.sink([[{"data":{"ok":true},"errors":null}]])
+                return 1, 200
+            end }
+        end
+
+        local result = transport.performGraphQLRequest(credentials, [[{"query":"query { ok }"}]], "test")
+        assert.is_true(result.ok)
+        assert.are.equal("JSESSIONID=pre-session", post_cookie)
+        assert.are.equal("user=alice&pass=secret&csrf-token=tok-123%2Babc", post_body)
+        assert.are.equal("JSESSIONID=authed-session", protected_cookie)
+    end)
+
+    it("extracts Simple Login CSRF tokens regardless of attribute order or quotes", function()
+        install_ltn12()
+        local credentials = valid_credentials()
+        credentials.auth_method = "simple_login"
+        local post_body
+        package.preload["ssl.https"] = function()
+            return { request = function(options)
+                if options.url:match("/login%.html$") and options.method == "GET" then
+                    options.sink("<input value='single-quoted' NAME='csrf-token' type='hidden'>")
+                    return 1, 200, { ["set-cookie"] = "JSESSIONID=pre; Path=/" }
+                end
+                if options.url:match("/login%.html$") and options.method == "POST" then
+                    post_body = options.source
+                    return 1, 303, { ["set-cookie"] = "JSESSIONID=authed; Path=/" }
+                end
+                options.sink([[{"data":{"ok":true}}]])
+                return 1, 200
+            end }
+        end
+
+        local result = transport.performGraphQLRequest(credentials, [[{"query":"query { ok }"}]], "test")
+        assert.is_true(result.ok)
+        assert.are.equal("user=alice&pass=secret&csrf-token=single-quoted", post_body)
+    end)
+
+    it("fails Simple Login without sending credentials if GET /login.html fails or omits session cookie for CSRF", function()
+        install_ltn12()
+        local credentials = valid_credentials()
+        credentials.auth_method = "simple_login"
+        local post_called = false
+        package.preload["ssl.https"] = function()
+            return { request = function(options)
+                if options.method == "POST" then
+                    post_called = true
+                end
+                if options.url:match("/login%.html$") and options.method == "GET" then
+                    options.sink('<input type="hidden" name="csrf-token" value="orphan-token"/>')
+                    return 1, 200, {}
+                end
+                return 1, 500
+            end }
+        end
+
+        local missing_cookie = transport.performGraphQLRequest(credentials, [[{"query":"query { ok }"}]], "test")
+        assert.is_false(missing_cookie.ok)
+        assert.is_false(post_called)
+
+        package.loaded["suwayomi/api/transport"] = nil
+        package.loaded["ssl.https"] = nil
+        package.preload["ssl.https"] = function()
+            return { request = function(options)
+                if options.method == "POST" then
+                    post_called = true
+                end
+                return 1, 503
+            end }
+        end
+        transport = require("suwayomi/api/transport")
+        local get_error = transport.performGraphQLRequest(credentials, [[{"query":"query { ok }"}]], "test")
+        assert.is_false(get_error.ok)
+        assert.is_true(get_error.retryable)
+        assert.are.equal(503, get_error.status_code)
+        assert.is_false(post_called)
+    end)
+
+    it("never retains the pre-login session cookie when POST /login.html returns HTTP 200", function()
+        install_ltn12()
+        local credentials = valid_credentials()
+        credentials.auth_method = "simple_login"
+        local protected_called = false
+        package.preload["ssl.https"] = function()
+            return { request = function(options)
+                if options.url:match("/login%.html$") and options.method == "GET" then
+                    options.sink('<input type="hidden" name="csrf-token" value="tok"/>')
+                    return 1, 200, { ["set-cookie"] = "JSESSIONID=pre-only; Path=/" }
+                end
+                if options.url:match("/login%.html$") and options.method == "POST" then
+                    options.sink("<html>Form expired</html>")
+                    return 1, 200, { ["set-cookie"] = "JSESSIONID=rotated-unauthed; Path=/" }
+                end
+                protected_called = true
+                return 1, 200
+            end }
+        end
+
+        local result = transport.performGraphQLRequest(credentials, [[{"query":"query { ok }"}]], "test")
+        assert.is_false(result.ok)
+        assert.are.equal(200, result.status_code)
+        assert.is_false(protected_called)
+        assert.are.same({ ["Content-Type"] = "application/json" }, transport.buildRequestHeaders(credentials))
     end)
 
     it("does not inherit transport preload stubs from earlier examples", function()

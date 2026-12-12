@@ -220,15 +220,20 @@ local function parseMangaNode(entry)
 
     if entry.categories and type(entry.categories.nodes) == "table" then
         manga.categories = {}
+        local seen_categories = {}
         for _, category in ipairs(entry.categories.nodes) do
             if type(category) ~= "table" or category.id == nil then
                 return nil
             end
-            table.insert(manga.categories, {
-                id = tostring(category.id),
-                name = category.name or tostring(category.id),
-                order = category.order,
-            })
+            local category_id = tostring(category.id)
+            if not seen_categories[category_id] then
+                seen_categories[category_id] = true
+                table.insert(manga.categories, {
+                    id = category_id,
+                    name = category.name or category_id,
+                    order = category.order,
+                })
+            end
         end
     end
 
@@ -580,7 +585,7 @@ local function removeJSONNulls(value)
     end
 end
 
-local function validLibraryNodes(nodes)
+local function validLibraryNodes(nodes, allow_duplicates)
     if type(nodes) ~= "table" or nodes == json.null
         or (getmetatable(nodes) or {}).__jsontype ~= "array" then
         return false
@@ -590,7 +595,7 @@ local function validLibraryNodes(nodes)
         local id = type(entry) == "table" and entry.id
         if not ((type(id) == "string" and id ~= "")
             or (type(id) == "number" and id >= 0 and id <= 9007199254740991 and id == math.floor(id)))
-            or seen[tostring(id)] then
+            or (not allow_duplicates and seen[tostring(id)]) then
             return false
         end
         seen[tostring(id)] = true
@@ -679,7 +684,7 @@ function Parsers.parseLibraryMangaResponse(response_body, require_complete)
     local parsed = {}
     for _, entry in ipairs(manga_nodes) do
         if require_complete and type(entry.categories) == "table" and entry.categories ~= json.null
-            and not validLibraryNodes(entry.categories.nodes) then
+            and not validLibraryNodes(entry.categories.nodes, true) then
             return nil, "Suwayomi server returned invalid manga categories."
         end
         if type(entry) == "table" then removeJSONNulls(entry) end

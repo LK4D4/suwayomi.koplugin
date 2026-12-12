@@ -39,6 +39,9 @@ describe("suwayomi/debug", function()
                 info = function(message)
                     table.insert(logs, message)
                 end,
+                dbg = function(message)
+                    table.insert(logs, "DBG:" .. message)
+                end,
             }
         end
 
@@ -225,5 +228,40 @@ describe("suwayomi/debug", function()
         assert.are.equal(1, #file_lines)
         assert.truthy(file_lines[1]:match("operation=slowOperation"))
         assert.truthy(file_lines[1]:match("elapsed_ms=300"))
+    end)
+
+    it("routes redacted failure events to logger.dbg without suwayomi_debug.lua", function()
+        local debug = loadDebug()
+
+        debug.log({ operation = "browseSuwayomi", event = "end", elapsed_ms = 10 })
+        assert.are.same({}, logs)
+        assert.are.same({}, file_lines)
+
+        debug.log({
+            operation = "refreshLibrary",
+            event = "error",
+            stage = "categories",
+            error_kind = "incomplete",
+            failure_reason = "categories_failed",
+            status_code = 401,
+            error = "https://private.example/secret",
+            server_url = "https://private.example",
+            title = "Private Title",
+        })
+
+        assert.are.same({}, file_lines)
+        assert.are.equal(1, #logs)
+        assert.truthy(logs[1]:match("^DBG:Suwayomi "))
+        assert.truthy(logs[1]:match("operation=refreshLibrary"))
+        assert.truthy(logs[1]:match("event=error"))
+        assert.truthy(logs[1]:match("stage=categories"))
+        assert.truthy(logs[1]:match("error_kind=incomplete"))
+        assert.truthy(logs[1]:match("failure_reason=categories_failed"))
+        assert.truthy(logs[1]:match("status_code=401"))
+        assert.truthy(logs[1]:match("error=<redacted>"))
+        assert.truthy(logs[1]:match("server_url=<redacted>"))
+        assert.truthy(logs[1]:match("title=<redacted>"))
+        assert.is_nil(logs[1]:match("private%.example"))
+        assert.is_nil(logs[1]:match("Private Title"))
     end)
 end)

@@ -973,4 +973,51 @@ describe("saved-first Library browsing", function()
             assert.are.equal(preference == "always", views[1].categories == true)
         end)
     end
+
+    it("surfaces safe failure details, logs redacted Library errors, and uses a 60s timeout", function()
+        local debug_events = {}
+        local client, requests, _, messages = fixture()
+        client.debug = {
+            log = function(event) debug_events[#debug_events + 1] = event end,
+        }
+        client:showLibrary()
+        assert.are.equal(60, requests[1].timeout_seconds)
+
+        requests[1].on_finish({
+            ok = false,
+            stage = "categories",
+            error_kind = "incomplete",
+            failure_reason = "categories_failed",
+            status_code = 401,
+            error = "Authentication failed.",
+        })
+
+        assert.are.equal(1, #messages)
+        assert.are.equal(
+            "Could not refresh Library. No saved information is available.\nAuthentication failed.",
+            messages[1].text
+        )
+        assert.are.same({
+            {
+                operation = "refreshLibrary",
+                event = "error",
+                stage = "categories",
+                error_kind = "incomplete",
+                failure_reason = "categories_failed",
+                status_code = 401,
+            },
+        }, debug_events)
+
+        client:showLibrary()
+        requests[2].on_finish({
+            ok = false,
+            error_kind = "worker_exception",
+            failure_reason = "worker_exception",
+            error = "suwayomi/api/transport.lua:250: https://secret.example/api",
+        })
+        assert.are.equal(
+            "Could not refresh Library. No saved information is available.",
+            messages[2].text
+        )
+    end)
 end)

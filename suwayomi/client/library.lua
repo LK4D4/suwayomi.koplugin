@@ -87,6 +87,21 @@ local function matchingMetadata(metadata, manga, scope, filter)
         and metadata.endpoint_scope == scope and metadata.manga_id == tostring(manga.id)
 end
 
+local function safeFailureDetail(result)
+    if type(result) ~= "table" or type(result.error) ~= "string" then
+        return nil
+    end
+    local detail = result.error:gsub("^%s+", ""):gsub("%s+$", "")
+    if detail == "" or #detail > 200 or detail:find("[%c]") then
+        return nil
+    end
+    if detail:match("https?://") or detail:match("^/") or detail:match("^%a:[/\\]")
+        or detail:match("[/\\][^/\\]+[/\\]") or detail:match("%.lua:%d+") then
+        return nil
+    end
+    return detail
+end
+
 local function refreshLibrary(self, session, background)
     if not live(self, session) then return false end
     self:cancelLibraryNetworkRequests()
@@ -96,15 +111,27 @@ local function refreshLibrary(self, session, background)
     session.request = token
     session.refreshing, session.refresh_failed = true, false
     renderLibrary(self, session)
-    local function failed()
+    local function failed(result, fallback_reason)
         session.request, session.active, session.refreshing = nil, nil, false
         session.refresh_failed = true
+        if self.debug and self.debug.log then
+            self.debug.log({
+                operation = "refreshLibrary",
+                event = "error",
+                stage = type(result) == "table" and result.stage or nil,
+                error_kind = type(result) == "table" and result.error_kind or nil,
+                failure_reason = (type(result) == "table" and result.failure_reason)
+                    or fallback_reason or "refresh_failed",
+                status_code = type(result) == "table" and result.status_code or nil,
+            })
+        end
         renderLibrary(self, session)
         if not quiet then
             local message = (session.saved or #session.listing.manga > 0)
                 and I18n.t("Could not refresh Library. Showing retained information.")
                 or I18n.t("Could not refresh Library. No saved information is available.")
-            notify(self, message)
+            local detail = safeFailureDetail(result)
+            notify(self, detail and (message .. "\n" .. detail) or message)
         end
     end
     local ok, active = pcall(self:getNetworkRequestJob().start, {
@@ -112,7 +139,8 @@ local function refreshLibrary(self, session, background)
         credentials = session.credentials,
         request = { action = "fetch_library_snapshot", scanlator_filters = filters },
         result_prefix = "library_request",
-        timeout_seconds = self:getNetworkRequestTimeoutSeconds(),
+        timeout_seconds = self.getLibraryRefreshTimeoutSeconds and self:getLibraryRefreshTimeoutSeconds()
+            or self:getNetworkRequestTimeoutSeconds(),
         on_cancel = function()
             if session.request == token then
                 session.request, session.active, session.refreshing = nil, nil, false
@@ -124,7 +152,7 @@ local function refreshLibrary(self, session, background)
             session.request, session.active, session.refreshing = nil, nil, false
             if not result or not result.ok or type(result.categories) ~= "table"
                 or type(result.manga) ~= "table" then
-                failed()
+                failed(result, result and result.ok and "invalid_snapshot" or nil)
                 return
             end
             local previous = {}
@@ -172,7 +200,7 @@ local function refreshLibrary(self, session, background)
     })
     if not ok or not active then
         if session.request == token then
-            failed()
+            failed(nil, not ok and "launch_exception" or "launch_failed")
         end
         return false
     end

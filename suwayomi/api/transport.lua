@@ -241,6 +241,37 @@ function Transport.buildChapterArchiveDownloadURL(server_url, chapter_id)
     )
 end
 
+local function extractSessionCookie(headers)
+    local set_cookie = headers and (headers["set-cookie"] or headers["Set-Cookie"])
+    if type(set_cookie) ~= "string" or #set_cookie > 8192 then
+        return nil
+    end
+    -- Jetty issues JSESSIONID on a successful form login. Never follow its redirect.
+    local cookie = ("," .. set_cookie):match(",%s*(JSESSIONID=[^;,%s]+)")
+    if not cookie or cookie:find("[%c]") then
+        return nil
+    end
+    return cookie
+end
+
+local function extractCsrfToken(html)
+    if type(html) ~= "string" or html == "" then
+        return nil
+    end
+    for tag in html:gmatch("<[Ii][Nn][Pp][Uu][Tt][%s/][^>]*>") do
+        local has_csrf_name = tag:match("[%s\"'/][Nn][Aa][Mm][Ee]%s*=%s*\"csrf%-token\"")
+            or tag:match("[%s\"'/][Nn][Aa][Mm][Ee]%s*=%s*'csrf%-token'")
+        if has_csrf_name then
+            local token = tag:match("[%s\"'/][Vv][Aa][Ll][Uu][Ee]%s*=%s*\"([^\"]*)\"")
+                or tag:match("[%s\"'/][Vv][Aa][Ll][Uu][Ee]%s*=%s*'([^']*)'")
+            if token and token ~= "" and #token <= 512 and not token:find("[%c]") then
+                return token
+            end
+        end
+    end
+    return nil
+end
+
 local function login(credentials, timeout_seconds)
     session = nil
     local server_url = credentials and credentials.server_url
@@ -252,17 +283,48 @@ local function login(credentials, timeout_seconds)
             return string.format("%%%02X", character:byte())
         end)
     end
-    local body = "user=" .. formEncode(credentials.username) .. "&pass=" .. formEncode(credentials.password)
+    local login_url = Transport.buildRequestURL(server_url, "/login.html")
     local client = server_url:match("^https://") and require("ssl.https") or require("socket.http")
+    local get_chunks = {}
+    local get_ok, get_code, get_headers = client.request{
+        url = login_url,
+        method = "GET",
+        redirect = false,
+        headers = {},
+        sink = buildGuardedTableSink(get_chunks, { max_bytes = 64 * 1024 }),
+        timeout = timeout_seconds or REQUEST_TIMEOUT_SECONDS,
+    }
+    if not get_ok or type(get_code) ~= "number" then
+        return { ok = false, error = formatReachabilityError(get_code), retryable = isRetryableTransportCode(get_code) }
+    end
+    if get_code ~= 200 then
+        return { ok = false, error = "Simple Login failed. Check authentication method, username, and password.",
+            retryable = isRetryableHttpStatus(get_code), status_code = get_code }
+    end
+    local pre_cookie = extractSessionCookie(get_headers)
+    local csrf_token = extractCsrfToken(table.concat(get_chunks))
+    if csrf_token and not pre_cookie then
+        return { ok = false, error = "Simple Login failed. Check authentication method, username, and password.",
+            retryable = false, status_code = get_code }
+    end
+
+    local body = "user=" .. formEncode(credentials.username) .. "&pass=" .. formEncode(credentials.password)
+    if csrf_token then
+        body = body .. "&csrf-token=" .. formEncode(csrf_token)
+    end
+    local post_headers = {
+        ["Content-Type"] = "application/x-www-form-urlencoded",
+        ["Content-Length"] = tostring(#body),
+    }
+    if pre_cookie then
+        post_headers.Cookie = pre_cookie
+    end
     local ltn12 = require("ltn12")
     local ok, code, headers = client.request{
-        url = Transport.buildRequestURL(server_url, "/login.html"),
+        url = login_url,
         method = "POST",
         redirect = false,
-        headers = {
-            ["Content-Type"] = "application/x-www-form-urlencoded",
-            ["Content-Length"] = tostring(#body),
-        },
+        headers = post_headers,
         source = ltn12.source.string(body),
         sink = buildGuardedTableSink({}, { max_bytes = 64 * 1024 }),
         timeout = timeout_seconds or REQUEST_TIMEOUT_SECONDS,
@@ -270,11 +332,8 @@ local function login(credentials, timeout_seconds)
     if not ok or type(code) ~= "number" then
         return { ok = false, error = formatReachabilityError(code), retryable = isRetryableTransportCode(code) }
     end
-    local set_cookie = headers and (headers["set-cookie"] or headers["Set-Cookie"])
-    -- Jetty issues JSESSIONID on a successful form login. Never follow its redirect.
-    local cookie = type(set_cookie) == "string" and #set_cookie <= 8192
-        and ("," .. set_cookie):match(",%s*(JSESSIONID=[^;,%s]+)")
-    if code ~= 303 or not cookie or cookie:find("[%c]") then
+    local cookie = extractSessionCookie(headers)
+    if code ~= 303 or not cookie then
         return { ok = false, error = "Simple Login failed. Check authentication method, username, and password.",
             retryable = isRetryableHttpStatus(code), status_code = code }
     end
@@ -481,7 +540,7 @@ local function graphQLFailure(response_body, strict)
     if decode_error or type(response) ~= "table" or response_body:sub(position):find("%S") then
         return strict and failure or nil
     end
-    if response.errors == nil then return end
+    if response.errors == nil or response.errors == json.null then return end
     if type(response.errors) ~= "table" or #response.errors == 0 then return failure end
 
     -- Only validation without execution may reach the facade's legacy fallbacks.
