@@ -1483,7 +1483,7 @@ msgstr ""
 msgid "Suwayomi Chapters"
 msgstr ""
 
-msgid "Suwayomi Client v1.4.2"
+msgid "Suwayomi Client v1.4.3"
 msgstr ""
 
 msgid "Suwayomi Downloads"
