@@ -974,14 +974,14 @@ describe("saved-first Library browsing", function()
         end)
     end
 
-    it("surfaces safe failure details, logs redacted Library errors, and uses a 60s timeout", function()
+    it("surfaces safe failure details in a non-toast message, logs redacted Library errors, and uses a 120s timeout", function()
         local debug_events = {}
         local client, requests, _, messages = fixture()
         client.debug = {
             log = function(event) debug_events[#debug_events + 1] = event end,
         }
         client:showLibrary()
-        assert.are.equal(60, requests[1].timeout_seconds)
+        assert.are.equal(120, requests[1].timeout_seconds)
 
         requests[1].on_finish({
             ok = false,
@@ -997,6 +997,7 @@ describe("saved-first Library browsing", function()
             "Could not refresh Library. No saved information is available.\nAuthentication failed.",
             messages[1].text
         )
+        assert.is_nil(messages[1].options)
         assert.are.same({
             {
                 operation = "refreshLibrary",
@@ -1011,13 +1012,42 @@ describe("saved-first Library browsing", function()
         client:showLibrary()
         requests[2].on_finish({
             ok = false,
+            stage = "library_manga",
+            error_kind = "too_large",
+            failure_reason = "too_large",
+            response_bytes = 35000000,
+            manga_count = 12000,
+            error = "Suwayomi library is too large to load at once.",
+        })
+        assert.are.equal(
+            "Could not refresh Library. No saved information is available.\nSuwayomi library is too large to load at once.",
+            messages[2].text
+        )
+        assert.is_nil(messages[2].options)
+        assert.are.equal(35000000, debug_events[2].response_bytes)
+        assert.are.equal(12000, debug_events[2].manga_count)
+
+        client:showLibrary()
+        requests[3].on_finish({
+            ok = false,
             error_kind = "worker_exception",
             failure_reason = "worker_exception",
             error = "suwayomi/api/transport.lua:250: https://secret.example/api",
         })
         assert.are.equal(
             "Could not refresh Library. No saved information is available.",
-            messages[2].text
+            messages[3].text
         )
+        assert.is_nil(messages[3].options)
+
+        client.settings.saveLibraryCache = function() return nil, "write_failed: /private/path" end
+        client:showLibrary()
+        requests[4].on_finish({ ok = true, categories = {}, manga = {} })
+        assert.are.same({
+            operation = "refreshLibrary",
+            event = "error",
+            stage = "save_cache",
+            failure_reason = "write_failed",
+        }, debug_events[4])
     end)
 end)

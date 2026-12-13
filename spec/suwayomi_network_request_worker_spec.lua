@@ -253,7 +253,52 @@ describe("suwayomi/network/request_worker", function()
         local result = written["/settings/large_library.json"]
         assert.is_false(result.ok)
         assert.are.equal("too_large", result.error_kind)
+        assert.are.equal(300, result.manga_count)
+        assert.is_true(type(result.response_bytes) == "number" and result.response_bytes > 512)
         assert.is_nil(result.manga)
+    end)
+
+    it("loads large Library snapshots above 4 MB under the default 32 MB cap", function()
+        package.loaded["suwayomi/network/request_worker"] = nil
+        package.loaded["suwayomi/subprocess/job"] = nil
+        package.preload["suwayomi/subprocess/job"] = nil
+        local SubprocessJob = require("suwayomi/subprocess/job")
+        local saved_result
+        SubprocessJob.writeResult = function(_, result)
+            saved_result = result
+            return true
+        end
+
+        local api = require("suwayomi/api")
+        local description = string.rep("d", 3000)
+        api.fetchCategories = function() return { ok = true, categories = { { id = "1", name = "Reading" } } } end
+        api.fetchLibraryManga = function(_, options)
+            local manga = {}
+            local remaining = math.min(100, 1737 - options.offset)
+            for index = 1, remaining do
+                local id = options.offset + index
+                manga[#manga + 1] = {
+                    id = tostring(id),
+                    title = "Manga " .. tostring(id),
+                    description = description,
+                }
+            end
+            return {
+                ok = true,
+                manga = manga,
+                total_count = 1737,
+                has_next_page = options.offset + remaining < 1737,
+            }
+        end
+
+        local Worker = require("suwayomi/network/request_worker")
+        local result = Worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "fetch_library_snapshot",
+        }, "/settings/large_library_ok.json")
+
+        assert.is_true(result.ok)
+        assert.are.equal(1737, #result.manga)
+        assert.are.equal(result, saved_result)
     end)
 
     it("updates manga library state inside the worker process", function()
@@ -297,21 +342,19 @@ describe("suwayomi/network/request_worker", function()
         package.loaded["suwayomi/subprocess/job"] = nil
         package.preload["suwayomi/subprocess/job"] = nil
 
-        local oversized_content = '{"ok":true,"manga":[{"id":"' .. string.rep("x", 4 * 1024 * 1024 + 1) .. '"}]}'
+        local SubprocessJob = require("suwayomi/subprocess/job")
+        local remaining = SubprocessJob.max_result_bytes + 1024
         io.open = function(path, mode)
             if path == "/settings/oversized.json" and mode == "r" then
-                local read_offset = 1
                 return {
                     read = function(_, what)
-                        if what == "*a" then
-                            local chunk = oversized_content:sub(read_offset)
-                            read_offset = #oversized_content + 1
-                            return chunk
-                        end
                         if type(what) == "number" then
-                            local chunk = oversized_content:sub(read_offset, read_offset + what - 1)
-                            read_offset = read_offset + #chunk
-                            return chunk
+                            if remaining <= 0 then
+                                return nil
+                            end
+                            local take = math.min(what, remaining)
+                            remaining = remaining - take
+                            return string.rep("x", take)
                         end
                     end,
                     close = function() end,

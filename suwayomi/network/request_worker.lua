@@ -13,6 +13,7 @@ local SubprocessJob = require("suwayomi/subprocess/job")
 
 local RequestWorker = {}
 local LIBRARY_TOO_LARGE_ERROR = "Suwayomi library is too large to load at once."
+local DEFAULT_MAX_RESULT_BYTES = 32 * 1024 * 1024
 
 local function incompleteLibraryLoad(reason, details)
     local failure = {
@@ -34,7 +35,7 @@ local function fetchLibraryMangaPages(credentials, categories)
     local snapshot = { ok = true, categories = categories, manga = all_manga }
     local total_count
     local result_bytes
-    local limit = tonumber(SubprocessJob.max_result_bytes) or 4 * 1024 * 1024
+    local limit = tonumber(SubprocessJob.max_result_bytes) or DEFAULT_MAX_RESULT_BYTES
 
     while true do
         local result = SuwayomiAPI.fetchLibraryManga(credentials, {
@@ -76,13 +77,15 @@ local function fetchLibraryMangaPages(credentials, categories)
             result_bytes = result_bytes + #json.encode(manga) + (#all_manga > 0 and 1 or 0)
             if result_bytes > limit then
                 return { ok = false, error_kind = "too_large", stage = "library_manga",
-                    failure_reason = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
+                    failure_reason = "too_large", response_bytes = result_bytes, manga_count = total_count,
+                    error = LIBRARY_TOO_LARGE_ERROR }
             end
             all_manga[#all_manga + 1] = manga
         end
         if result_bytes > limit then
             return { ok = false, error_kind = "too_large", stage = "library_manga",
-                failure_reason = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
+                failure_reason = "too_large", response_bytes = result_bytes, manga_count = total_count,
+                error = LIBRARY_TOO_LARGE_ERROR }
         end
         if #all_manga == total_count and result.has_next_page == false then
             return snapshot
@@ -123,9 +126,11 @@ local function fetchLibrarySnapshot(credentials, filters)
         end
     end
     loadBatch()
-    if #json.encode(snapshot) > (tonumber(SubprocessJob.max_result_bytes) or 4 * 1024 * 1024) then
+    local encoded_bytes = #json.encode(snapshot)
+    if encoded_bytes > (tonumber(SubprocessJob.max_result_bytes) or DEFAULT_MAX_RESULT_BYTES) then
         return { ok = false, error_kind = "too_large", stage = "snapshot_size",
-            failure_reason = "too_large", error = LIBRARY_TOO_LARGE_ERROR }
+            failure_reason = "too_large", response_bytes = encoded_bytes, manga_count = #snapshot.manga,
+            error = LIBRARY_TOO_LARGE_ERROR }
     end
     return snapshot
 end
@@ -202,7 +207,7 @@ function RequestWorker:run(credentials, request, result_path)
         }
     end
     if type(result) == "table" and result.ok and type(result.chapters) == "table"
-        and #json.encode(result) > (tonumber(SubprocessJob.max_result_bytes) or 4 * 1024 * 1024)
+        and #json.encode(result) > (tonumber(SubprocessJob.max_result_bytes) or DEFAULT_MAX_RESULT_BYTES)
     then
         result = { ok = false, error_kind = "too_large", error = "Chapter list is too large to load completely." }
     end

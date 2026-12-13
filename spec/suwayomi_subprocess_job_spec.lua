@@ -130,6 +130,41 @@ describe("suwayomi/subprocess/job", function()
         assert.is_nil(Job.readResult("/settings/subprocess_oversized.json", nil, 16))
     end)
 
+    it("supports large multi-chunk results up to 32 MB without requesting the full cap at once", function()
+        local Job = require("suwayomi/subprocess/job")
+        assert.are.equal(32 * 1024 * 1024, Job.max_result_bytes)
+
+        local payload = '{"ok":true,"value":"' .. string.rep("a", 150 * 1024) .. '"}'
+        local read_requests = {}
+        local read_offset = 1
+        local base_open = io.open
+        io.open = function(path, mode)
+            if path == "/settings/subprocess_chunked.json" and mode == "r" then
+                return {
+                    read = function(_, what)
+                        read_requests[#read_requests + 1] = what
+                        if type(what) == "number" then
+                            if read_offset > #payload then return nil end
+                            local chunk = payload:sub(read_offset, read_offset + what - 1)
+                            read_offset = read_offset + #chunk
+                            return chunk
+                        end
+                    end,
+                    close = function() end,
+                }
+            end
+            return base_open(path, mode)
+        end
+
+        local result = Job.readResult("/settings/subprocess_chunked.json")
+        assert.is_true(result.ok)
+        assert.are.equal(150 * 1024, #result.value)
+        assert.is_true(#read_requests >= 3)
+        for _, size in ipairs(read_requests) do
+            assert.is_true(type(size) == "number" and size <= 64 * 1024)
+        end
+    end)
+
     it("removes temporary result files when JSON writes fail", function()
         local Job = require("suwayomi/subprocess/job")
         open_options.write_fails = true

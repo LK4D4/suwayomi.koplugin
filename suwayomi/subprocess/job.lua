@@ -9,8 +9,9 @@
 local json = require("dkjson")
 local SubprocessJob = {
     result_counter = 0,
-    max_result_bytes = 4 * 1024 * 1024,
+    max_result_bytes = 32 * 1024 * 1024,
 }
+local READ_CHUNK_BYTES = 64 * 1024
 
 local function defaultNow()
     return os.time()
@@ -66,9 +67,22 @@ function SubprocessJob.readResult(result_path, normalize, max_result_bytes)
     end
 
     local limit = tonumber(max_result_bytes) or SubprocessJob.max_result_bytes
-    local content = handle:read(limit + 1)
-    if content == nil then
+    -- Read in bounded chunks so LuaJIT does not pre-allocate a buffer for the full cap on small results.
+    local chunks, total = {}, 0
+    local chunk = handle:read(math.min(READ_CHUNK_BYTES, limit + 1))
+    local content
+    if chunk == nil then
         content = handle:read("*a") or ""
+    else
+        while chunk and chunk ~= "" do
+            chunks[#chunks + 1] = chunk
+            total = total + #chunk
+            if total > limit then
+                break
+            end
+            chunk = handle:read(math.min(READ_CHUNK_BYTES, limit + 1 - total))
+        end
+        content = table.concat(chunks)
     end
     handle:close()
     if #content > limit then

@@ -123,6 +123,8 @@ local function refreshLibrary(self, session, background)
                 failure_reason = (type(result) == "table" and result.failure_reason)
                     or fallback_reason or "refresh_failed",
                 status_code = type(result) == "table" and result.status_code or nil,
+                response_bytes = type(result) == "table" and result.response_bytes or nil,
+                manga_count = type(result) == "table" and result.manga_count or nil,
             })
         end
         renderLibrary(self, session)
@@ -131,7 +133,8 @@ local function refreshLibrary(self, session, background)
                 and I18n.t("Could not refresh Library. Showing retained information.")
                 or I18n.t("Could not refresh Library. No saved information is available.")
             local detail = safeFailureDetail(result)
-            notify(self, detail and (message .. "\n" .. detail) or message)
+            -- Use InfoMessage rather than a single-line Notification toast so multi-line reasons are not truncated.
+            self.plugin:showMessage(detail and (message .. "\n" .. detail) or message)
         end
     end
     local ok, active = pcall(self:getNetworkRequestJob().start, {
@@ -190,10 +193,18 @@ local function refreshLibrary(self, session, background)
                     end
                 end
             end
-            local saved = self.settings:saveLibraryCache(session.credentials, result)
+            local saved, save_err = self.settings:saveLibraryCache(session.credentials, result)
             session.saved_for_restart = saved ~= nil and saved ~= false
             renderLibrary(self, session)
             if not saved then
+                if self.debug and self.debug.log then
+                    self.debug.log({
+                        operation = "refreshLibrary",
+                        event = "error",
+                        stage = "save_cache",
+                        failure_reason = type(save_err) == "string" and save_err:match("^([%w_]+)") or "save_failed",
+                    })
+                end
                 notify(self, I18n.t("Library loaded, but could not be saved for next time."))
             end
         end,

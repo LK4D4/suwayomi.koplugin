@@ -115,7 +115,7 @@ function SuwayomiClient:getNetworkRequestTimeoutSeconds()
 end
 
 function SuwayomiClient:getLibraryRefreshTimeoutSeconds()
-    return (self.plugin and (self.plugin.library_refresh_timeout_seconds or self.plugin.network_request_timeout_seconds)) or 60
+    return (self.plugin and (self.plugin.library_refresh_timeout_seconds or self.plugin.network_request_timeout_seconds)) or 120
 end
 end
 
