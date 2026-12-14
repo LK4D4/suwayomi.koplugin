@@ -26,7 +26,7 @@ if [ "$mode" != "validate-only" ]; then
     fi
 fi
 
-mapfile -t top_level < <(find "$payload_dir" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+mapfile -t top_level < <(find "$payload_dir" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)
 expected=(README.md _meta.lua main.lua suwayomi)
 if [ -d "$payload_dir/l10n" ]; then
     expected=(README.md _meta.lua l10n main.lua suwayomi)
@@ -57,4 +57,4 @@ for index in "${!expected[@]}"; do
     fi
 done
 
-find "$payload_dir" -print | sort
+find "$payload_dir" -print | LC_ALL=C sort
