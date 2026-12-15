@@ -38,6 +38,13 @@ msgstr "%1 - за спаданням"
 msgid "%1 active, %2 queued, %3 failed"
 msgstr "%1 активних, %2 у черзі, %3 невдалих"
 
+#, fuzzy
+msgid "%1 category"
+msgid_plural "%1 categories"
+msgstr[0] "%1 розділ"
+msgstr[1] "%1 розділи"
+msgstr[2] "%1 розділів"
+
 msgid "%1 chapter"
 msgid_plural "%1 chapters"
 msgstr[0] "%1 розділ"
@@ -140,6 +147,10 @@ msgstr "Додати до бібліотеки"
 msgid "Adding to library..."
 msgstr "Додавання до бібліотеки..."
 
+#, fuzzy
+msgid "All categories"
+msgstr "Категорії"
+
 msgid "All manga"
 msgstr "Уся манґа"
 
@@ -180,6 +191,9 @@ msgstr ""
 "завантажений файл, але зберігає дані читання. Якщо розділ ще завантажується, "
 "повторіть запит на видалення після завершення завантаження. Вимкнення не "
 "скасовує вже прийняті запити на видалення."
+
+msgid "Apply"
+msgstr ""
 
 msgid "Apply filters"
 msgstr "Застосувати фільтри"
@@ -379,6 +393,14 @@ msgstr "Неможливо додати завантаження в чергу: 
 msgid "Categories"
 msgstr "Категорії"
 
+#, fuzzy
+msgid "Categories to load"
+msgstr "Категорії"
+
+#, fuzzy
+msgid "Categories to load: %1"
+msgstr "Вибір категорії: %1"
+
 msgid "Category picker: %1"
 msgstr "Вибір категорії: %1"
 
@@ -569,6 +591,11 @@ msgstr "Не вдалося зберегти налаштування."
 
 msgid "Could not load Suwayomi extensions."
 msgstr "Не вдалося завантажити розширення Suwayomi."
+
+msgid ""
+"Could not load categories from server, and no cached categories are "
+"available."
+msgstr ""
 
 msgid "Could not load chapters."
 msgstr "Не вдалося завантажити розділи."
@@ -961,6 +988,10 @@ msgstr "Фільтр"
 msgid "Filter name"
 msgstr "Назва фільтра"
 
+#, fuzzy
+msgid "Filtered categories"
+msgstr "Категорії"
+
 msgid "Finishing and deletion"
 msgstr "Завершення читання та видалення"
 
@@ -1071,6 +1102,9 @@ msgid ""
 "Latest found is chapter discovery time, including already-read chapters. "
 "Imported old chapters may look recent.\n"
 "\n"
+"Filtered categories means Library only loads and displays selected server "
+"categories configured in Categories to load.\n"
+"\n"
 "Sync pending means local read choices await synchronization.\n"
 "\n"
 "Library Refresh reloads known server data. It does not discover chapters "
@@ -1088,6 +1122,10 @@ msgstr "Це джерело не підтримує режим «Новинки�
 
 msgid "Library"
 msgstr "Бібліотека"
+
+#, fuzzy
+msgid "Library category filter settings are unavailable."
+msgstr "Налаштування вибору категорії бібліотеки недоступні."
 
 msgid "Library category picker"
 msgstr "Вибір категорії бібліотеки"
@@ -1227,6 +1265,10 @@ msgstr ""
 
 msgid "No chapters selected."
 msgstr "Розділи не вибрано."
+
+msgid ""
+"No configured categories exist on the server. Update Categories to load."
+msgstr ""
 
 msgid "No description available."
 msgstr "Опис недоступний."

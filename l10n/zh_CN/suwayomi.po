@@ -38,6 +38,11 @@ msgstr "%1 - 降序"
 msgid "%1 active, %2 queued, %3 failed"
 msgstr "%1 个进行中，%2 个排队中，%3 个失败"
 
+#, fuzzy
+msgid "%1 category"
+msgid_plural "%1 categories"
+msgstr[0] "%1 章"
+
 msgid "%1 chapter"
 msgid_plural "%1 chapters"
 msgstr[0] "%1 章"
@@ -110,6 +115,10 @@ msgstr "添加到书架"
 msgid "Adding to library..."
 msgstr "正在添加到书架..."
 
+#, fuzzy
+msgid "All categories"
+msgstr "分类"
+
 msgid "All manga"
 msgstr "所有漫画"
 
@@ -144,6 +153,9 @@ msgid ""
 msgstr ""
 "在插件中手动将章节标为已读时生效。删除下载文件，但保留阅读数据。如果章节仍在"
 "下载，请在下载完成后再次请求删除。关闭此设置不会取消已接受的删除请求。"
+
+msgid "Apply"
+msgstr ""
 
 msgid "Apply filters"
 msgstr "应用筛选"
@@ -328,6 +340,14 @@ msgstr "无法将下载加入队列：存储状态不明确"
 msgid "Categories"
 msgstr "分类"
 
+#, fuzzy
+msgid "Categories to load"
+msgstr "分类"
+
+#, fuzzy
+msgid "Categories to load: %1"
+msgstr "分类选择：%1"
+
 msgid "Category picker: %1"
 msgstr "分类选择：%1"
 
@@ -489,6 +509,11 @@ msgstr "无法保存设置。"
 
 msgid "Could not load Suwayomi extensions."
 msgstr "无法加载 Suwayomi 扩展。"
+
+msgid ""
+"Could not load categories from server, and no cached categories are "
+"available."
+msgstr ""
 
 msgid "Could not load chapters."
 msgstr "无法加载章节。"
@@ -866,6 +891,10 @@ msgstr "筛选"
 msgid "Filter name"
 msgstr "筛选器名称"
 
+#, fuzzy
+msgid "Filtered categories"
+msgstr "分类"
+
 msgid "Finishing and deletion"
 msgstr "读完与删除"
 
@@ -970,6 +999,9 @@ msgid ""
 "Latest found is chapter discovery time, including already-read chapters. "
 "Imported old chapters may look recent.\n"
 "\n"
+"Filtered categories means Library only loads and displays selected server "
+"categories configured in Categories to load.\n"
+"\n"
 "Sync pending means local read choices await synchronization.\n"
 "\n"
 "Library Refresh reloads known server data. It does not discover chapters "
@@ -987,6 +1019,10 @@ msgstr "此源不支持最新漫画。"
 
 msgid "Library"
 msgstr "书架"
+
+#, fuzzy
+msgid "Library category filter settings are unavailable."
+msgstr "书架分类选择器设置不可用。"
 
 msgid "Library category picker"
 msgstr "书架分类选择器"
@@ -1119,6 +1155,10 @@ msgstr "没有章节匹配已保存的汉化组筛选器。未选择其他汉化
 
 msgid "No chapters selected."
 msgstr "未选择章节。"
+
+msgid ""
+"No configured categories exist on the server. Update Categories to load."
+msgstr ""
 
 msgid "No description available."
 msgstr "无可用描述。"

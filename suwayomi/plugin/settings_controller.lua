@@ -502,6 +502,30 @@ function Methods:showDeleteFinishedWhileReadingDialog(touchmenu_instance)
 end
 
 
+function Methods:getLibraryCategoriesToLoadSummary()
+    local credentials = SuwayomiSettings:load()
+    local filter = SuwayomiSettings.loadLibraryCategoryFilter and SuwayomiSettings:loadLibraryCategoryFilter(credentials)
+    if not filter or #filter == 0 then
+        return I18n.t("All categories")
+    end
+    return I18n.count(#filter, "%1 category", "%1 categories")
+end
+
+
+function Methods:showLibraryCategoriesToLoadDialog(touchmenu_instance, session)
+    local client = self.getClient and self:getClient() or self.client
+    if not client or not client.showCategoriesToLoad then
+        self:showMessage(I18n.t("Library category filter settings are unavailable."))
+        return
+    end
+    return client:showCategoriesToLoad(session, {
+        on_apply = function()
+            self:refreshSettingsMenu(touchmenu_instance)
+        end,
+    })
+end
+
+
 function Methods:getLibraryCategoryPickerBehaviorSummary()
     local behavior = "automatic"
     if SuwayomiSettings.loadLibraryCategoryPickerBehavior then
@@ -575,6 +599,15 @@ function Methods:buildSettingsMenu()
                     keep_menu_open = true,
                     callback = function(touchmenu_instance)
                         self:showLibrarySettings(touchmenu_instance)
+                    end,
+                },
+                {
+                    text_func = function()
+                        return I18n.f("Categories to load: %1", self:getLibraryCategoriesToLoadSummary())
+                    end,
+                    keep_menu_open = true,
+                    callback = function(touchmenu_instance)
+                        self:showLibraryCategoriesToLoadDialog(touchmenu_instance)
                     end,
                 },
             },

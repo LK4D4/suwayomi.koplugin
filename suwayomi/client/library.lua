@@ -56,8 +56,40 @@ function SuwayomiClient:filterLibraryMangaByCategory(manga_list, category)
     return rows
 end
 
-function SuwayomiClient:buildLibraryCategoryChoices(categories)
-    local choices = { { name = I18n.t("All manga") } }
+local function categoryFiltersEqual(left, right)
+    if left == nil and right == nil then return true end
+    if type(left) ~= "table" or type(right) ~= "table" then return false end
+    if #left ~= #right then return false end
+    for index = 1, #left do
+        if tostring(left[index]) ~= tostring(right[index]) then return false end
+    end
+    return true
+end
+
+function SuwayomiClient:getEffectiveLibraryCategories(session, raw_categories)
+    local all_categories = raw_categories or (session and session.listing and session.listing.categories) or {}
+    local filter = session and session.category_filter
+    if not filter or #filter == 0 then
+        return all_categories
+    end
+    local filter_set = {}
+    for _, id in ipairs(filter) do
+        filter_set[tostring(id)] = true
+    end
+    local effective = {}
+    for _, category in ipairs(all_categories) do
+        if type(category) == "table" and filter_set[tostring(category.id)] then
+            effective[#effective + 1] = category
+        end
+    end
+    return effective
+end
+
+function SuwayomiClient:buildLibraryCategoryChoices(categories, is_filtered)
+    local choices = {}
+    if not is_filtered or #categories >= 2 then
+        choices[1] = { name = I18n.t("All manga") }
+    end
     for _, category in ipairs(categories or {}) do choices[#choices + 1] = category end
     return choices
 end
@@ -137,10 +169,15 @@ local function refreshLibrary(self, session, background)
             self.plugin:showMessage(detail and (message .. "\n" .. detail) or message)
         end
     end
+    local filter = self.settings.loadLibraryCategoryFilter and self.settings:loadLibraryCategoryFilter(session.credentials)
     local ok, active = pcall(self:getNetworkRequestJob().start, {
         owner = self.plugin,
         credentials = session.credentials,
-        request = { action = "fetch_library_snapshot", scanlator_filters = filters },
+        request = {
+            action = "fetch_library_snapshot",
+            scanlator_filters = filters,
+            category_filter = filter,
+        },
         result_prefix = "library_request",
         timeout_seconds = self.getLibraryRefreshTimeoutSeconds and self:getLibraryRefreshTimeoutSeconds()
             or self:getNetworkRequestTimeoutSeconds(),
@@ -158,20 +195,23 @@ local function refreshLibrary(self, session, background)
                 failed(result, result and result.ok and "invalid_snapshot" or nil)
                 return
             end
+            session.category_filter = filter
+            session.no_matching_categories = result.no_matching_categories == true
+            result.category_filter = filter
             local previous = {}
             for _, manga in ipairs(session.listing.manga) do previous[tostring(manga.id)] = manga end
             for _, manga in ipairs(result.manga) do
-                local filter = self.settings:loadMangaScanlatorFilter(manga)
+                local scanlator_filter = self.settings:loadMangaScanlatorFilter(manga)
                 local metadata = manga.scanlator_metadata
-                if filter and filters[tostring(manga.id)] == filter and type(metadata) == "table"
-                    and metadata.filter == filter and metadata.manga_id == tostring(manga.id) then
+                if scanlator_filter and filters[tostring(manga.id)] == scanlator_filter and type(metadata) == "table"
+                    and metadata.filter == scanlator_filter and metadata.manga_id == tostring(manga.id) then
                     metadata.endpoint_scope = session.scope
                     metadata.retained = nil
                 else
                     local old = previous[tostring(manga.id)]
                     local cached = old and old.scanlator_metadata
                     manga.scanlator_metadata = nil
-                    if matchingMetadata(cached, manga, session.scope, filter) then
+                    if matchingMetadata(cached, manga, session.scope, scanlator_filter) then
                         metadata = {}
                         for key, value in pairs(cached) do metadata[key] = value end
                         metadata.retained = true
@@ -186,7 +226,8 @@ local function refreshLibrary(self, session, background)
             if session.category and session.category.id ~= nil then
                 local selected_id = tostring(session.category.id)
                 session.category = nil
-                for _, category in ipairs(result.categories) do
+                local active_categories = self:getEffectiveLibraryCategories(session, result.categories)
+                for _, category in ipairs(active_categories) do
                     if tostring(category.id) == selected_id then
                         session.category = category
                         break
@@ -220,7 +261,9 @@ local function refreshLibrary(self, session, background)
 end
 
 local function menuOptions(self, session, manga_list)
-    local actions = { { id = "refresh", text = I18n.t("Refresh") } }
+    local actions = {
+        { id = "refresh", text = I18n.t("Refresh") },
+    }
     if manga_list then
         local arrivals_supported = session.listing.arrivals_supported ~= false
         if arrivals_supported then
@@ -231,14 +274,16 @@ local function menuOptions(self, session, manga_list)
             checked = not arrivals_supported or session.sort_mode == "title" }
     end
     actions[#actions + 1] = { id = "about_library", text = I18n.t("About Library") }
+    actions[#actions + 1] = { id = "categories_to_load", text = I18n.t("Categories to load") }
     local options = self:getTitleBarMenuOptions({
         title = I18n.t("Suwayomi Library"),
         actions = actions,
         captureActionGuard = function() return function() return live(self, session) end end,
         onSelect = function(action)
             if action.id == "refresh" then return refreshLibrary(self, session) end
+            if action.id == "categories_to_load" then return self:showCategoriesToLoad(session) end
             if action.id == "about_library" then
-                self.plugin:showMessage(I18n.t("Latest arrivals orders manga by their newest server-discovered chapter.\n\nServer unread is the loaded or saved server count, not total chapters, downloads, or new chapters since your last visit.\n\nCounts, Latest found, and Latest arrivals use each manga's saved scanlator filter, or All scanlators when unrestricted. Missing matching information stays unknown; retained information comes from the same saved filter.\n\nLatest found is chapter discovery time, including already-read chapters. Imported old chapters may look recent.\n\nSync pending means local read choices await synchronization.\n\nLibrary Refresh reloads known server data. It does not discover chapters from sources."))
+                self.plugin:showMessage(I18n.t("Latest arrivals orders manga by their newest server-discovered chapter.\n\nServer unread is the loaded or saved server count, not total chapters, downloads, or new chapters since your last visit.\n\nCounts, Latest found, and Latest arrivals use each manga's saved scanlator filter, or All scanlators when unrestricted. Missing matching information stays unknown; retained information comes from the same saved filter.\n\nLatest found is chapter discovery time, including already-read chapters. Imported old chapters may look recent.\n\nFiltered categories means Library only loads and displays selected server categories configured in Categories to load.\n\nSync pending means local read choices await synchronization.\n\nLibrary Refresh reloads known server data. It does not discover chapters from sources."))
                 return
             end
             if manga_list and live(self, session)
@@ -272,6 +317,7 @@ local function menuOptions(self, session, manga_list)
     if unsaved then status[#status + 1] = information end
     if session.refreshing then status[#status + 1] = I18n.t("Refreshing") end
     if not unsaved then status[#status + 1] = information end
+    if session.category_filter then status[#status + 1] = I18n.t("Filtered categories") end
     if session.scoped_retained then status[#status + 1] = I18n.t("Scanlator information retained")
     elseif session.scoped_missing then status[#status + 1] = I18n.t("Scanlator information unavailable")
     elseif session.scoped then status[#status + 1] = I18n.t("Saved scanlator filters") end
@@ -336,6 +382,8 @@ local function renderManga(self, session, reset_page)
     options.library_pending = pendingLibraryChoices(self, session, rows)
     if not session.saved and #rows == 0 then
         options.empty_text = I18n.t("No saved Library information is available.")
+    elseif session.no_matching_categories or (session.listing and session.listing.no_matching_categories) then
+        options.empty_text = I18n.t("No configured categories exist on the server. Update Categories to load.")
     elseif session.category and session.category.id then
         options.empty_text = I18n.t("No manga in this library category.")
     else
@@ -391,7 +439,20 @@ local function renderManga(self, session, reset_page)
 end
 
 renderLibrary = function(self, session, reset_page)
-    local categories = session.listing.categories
+    local categories = self:getEffectiveLibraryCategories(session)
+    if session.category and session.category.id ~= nil then
+        local selected_id = tostring(session.category.id)
+        local found = false
+        for _, category in ipairs(categories) do
+            if tostring(category.id) == selected_id then
+                found = true
+                break
+            end
+        end
+        if not found then
+            session.category = nil
+        end
+    end
     local behavior = self.settings:loadLibraryCategoryPickerBehavior()
     local picker = #categories > 0 and (behavior == "always" or (behavior == "automatic" and #categories > 1))
     if session.category_menu or (picker and not session.category_selected) then
@@ -401,7 +462,8 @@ renderLibrary = function(self, session, reset_page)
             session.category, session.category_selected = category, true
             renderManga(self, session)
         end
-        local choices = self:buildLibraryCategoryChoices(categories)
+        local is_filtered = session and session.category_filter ~= nil and #session.category_filter > 0
+        local choices = self:buildLibraryCategoryChoices(categories, is_filtered)
         if session.category_menu then
             options.close_callback = session.category_menu.close_callback
             self.ui.updateLibraryCategoryMenu(session.category_menu, choices, select, options)
@@ -480,16 +542,105 @@ local function reconstructLibrary(self, scope)
     return listing
 end
 
+function SuwayomiClient:showCategoriesToLoad(session, extra_options)
+    if self.plugin.suwayomi_host_retired then return end
+    local credentials = session and session.credentials or self.settings:load()
+    local current_filter = self.settings.loadLibraryCategoryFilter and self.settings:loadLibraryCategoryFilter(credentials)
+
+    local function openPicker(categories)
+        if session and not live(self, session) then return end
+        local options = self:getTitleBarMenuOptions({
+            title = I18n.t("Categories to load"),
+            actions = {
+                { id = "apply", text = I18n.t("Apply") },
+            },
+            captureActionGuard = function()
+                return function()
+                    if session then
+                        return live(self, session)
+                    end
+                    return not self.plugin.suwayomi_host_retired
+                end
+            end,
+            onSelect = function(action, menu)
+                if action and action.id == "apply" and menu and menu.apply then
+                    menu.apply()
+                    return true
+                end
+            end,
+        }) or {}
+
+        options.categories = categories
+        options.current_filter = current_filter
+        options.on_apply = function(selected_ids)
+            local saved, err = true, nil
+            if self.settings.saveLibraryCategoryFilter then
+                saved, err = self.settings:saveLibraryCategoryFilter(credentials, selected_ids)
+            end
+            if not saved and err then
+                self.plugin:showMessage(err or I18n.t("Failed to save settings."))
+                return
+            end
+            local changed = not categoryFiltersEqual(current_filter, selected_ids)
+            if changed then
+                if session and live(self, session) then
+                    refreshLibrary(self, session)
+                elseif self.library_session and live(self, self.library_session) then
+                    refreshLibrary(self, self.library_session)
+                end
+            end
+            if extra_options and extra_options.on_apply then
+                extra_options.on_apply(selected_ids, changed)
+            end
+        end
+
+        local menu = self.ui.showCategoriesToLoadMenu(options)
+        self:trackScreen("categories-to-load", menu)
+        return menu
+    end
+
+    local ok, active = pcall(self:getNetworkRequestJob().start, {
+        owner = self.plugin,
+        credentials = credentials,
+        request = { action = "fetch_categories" },
+        result_prefix = "categories_request",
+        timeout_seconds = self:getNetworkRequestTimeoutSeconds(),
+        on_finish = function(result)
+            if self.plugin.suwayomi_host_retired then return end
+            if result and result.ok and type(result.categories) == "table" then
+                openPicker(result.categories)
+            else
+                local cached = self.settings.loadLibraryCategories and self.settings:loadLibraryCategories(credentials)
+                if cached and #cached > 0 then
+                    openPicker(cached)
+                else
+                    self.plugin:showMessage(I18n.t("Could not load categories from server, and no cached categories are available."))
+                end
+            end
+        end,
+    })
+    if not ok or not active then
+        local cached = self.settings.loadLibraryCategories and self.settings:loadLibraryCategories(credentials)
+        if cached and #cached > 0 then
+            return openPicker(cached)
+        else
+            self.plugin:showMessage(I18n.t("Could not load categories from server, and no cached categories are available."))
+        end
+    end
+end
+
 function SuwayomiClient:showLibrary()
     if self.plugin.suwayomi_host_retired then return end
     self:cancelLibraryNetworkRequests()
     if self.plugin.getNavigation then self.plugin:getNavigation():closeAll() end
     local credentials = self.settings:load()
     local scope = self.settings:normalizeEndpointScope(credentials.server_url)
+    local filter = self.settings.loadLibraryCategoryFilter and self.settings:loadLibraryCategoryFilter(credentials)
     local listing = self.settings:loadLibraryCache(credentials)
     local session = {
         credentials = credentials,
         scope = scope,
+        category_filter = filter,
         listing = listing or reconstructLibrary(self, scope),
         saved = listing ~= nil,
         saved_for_restart = listing ~= nil,
