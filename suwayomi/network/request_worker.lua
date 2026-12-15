@@ -29,74 +29,98 @@ local function incompleteLibraryLoad(reason, details)
     return failure
 end
 
-local function fetchLibraryMangaPages(credentials, categories)
+local function fetchLibraryMangaPages(credentials, categories, passes, category_filter)
     local page_size = 100
-    local all_manga, seen = {}, {}
-    local snapshot = { ok = true, categories = categories, manga = all_manga }
-    local total_count
+    local all_manga, seen_global = {}, {}
+    local snapshot = {
+        ok = true,
+        categories = categories,
+        manga = all_manga,
+        category_filter = category_filter,
+    }
     local result_bytes
     local limit = tonumber(SubprocessJob.max_result_bytes) or DEFAULT_MAX_RESULT_BYTES
 
-    while true do
-        local result = SuwayomiAPI.fetchLibraryManga(credentials, {
-            first = page_size,
-            offset = #all_manga,
-            require_complete = true,
-        })
-        if type(result) ~= "table" or result.ok ~= true then
-            return incompleteLibraryLoad(type(result) == "table" and result.error or nil, {
-                stage = "library_manga",
-                status_code = type(result) == "table" and result.status_code or nil,
-                failure_reason = (type(result) == "table" and result.error_kind) or "manga_page_failed",
-            })
-        end
-        local page_manga = result.manga
-        local total = result.total_count
-        if type(page_manga) ~= "table" or type(total) ~= "number"
-            or total < 0 or total > 9007199254740991 or total ~= math.floor(total)
-            or type(result.has_next_page) ~= "boolean"
-            or (total_count ~= nil and total_count ~= total) then
-            return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "invalid_pagination" })
-        end
-        total_count = total
-        snapshot.total_count = total_count
-        if #all_manga == 0 then
-            snapshot.arrivals_supported = result.arrivals_supported
-        elseif snapshot.arrivals_supported ~= result.arrivals_supported then
-            return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "arrivals_capability_changed" })
-        end
-        if not result_bytes then result_bytes = #json.encode(snapshot) end
-        if #page_manga > page_size or #all_manga + #page_manga > total_count then
-            return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "page_overflow" })
-        end
-        for _, manga in ipairs(page_manga) do
-            if type(manga) ~= "table" or manga.id == nil or seen[tostring(manga.id)] then
-                return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "duplicate_manga_id" })
+    for _, pass in ipairs(passes) do
+        local pass_offset = 0
+        local pass_total_count
+        local seen_in_pass = {}
+
+        while true do
+            local query_options = {
+                first = page_size,
+                offset = pass_offset,
+                require_complete = true,
+            }
+            if pass.default_category then
+                query_options.default_category = true
+            elseif pass.category_ids then
+                query_options.category_ids = pass.category_ids
             end
-            seen[tostring(manga.id)] = true
-            result_bytes = result_bytes + #json.encode(manga) + (#all_manga > 0 and 1 or 0)
+
+            local result = SuwayomiAPI.fetchLibraryManga(credentials, query_options)
+            if type(result) ~= "table" or result.ok ~= true then
+                return incompleteLibraryLoad(type(result) == "table" and result.error or nil, {
+                    stage = "library_manga",
+                    status_code = type(result) == "table" and result.status_code or nil,
+                    failure_reason = (type(result) == "table" and result.error_kind) or "manga_page_failed",
+                })
+            end
+            local page_manga = result.manga
+            local total = result.total_count
+            if type(page_manga) ~= "table" or type(total) ~= "number"
+                or total < 0 or total > 9007199254740991 or total ~= math.floor(total)
+                or type(result.has_next_page) ~= "boolean"
+                or (pass_total_count ~= nil and pass_total_count ~= total) then
+                return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "invalid_pagination" })
+            end
+            pass_total_count = total
+            if snapshot.arrivals_supported == nil then
+                snapshot.arrivals_supported = result.arrivals_supported
+            elseif snapshot.arrivals_supported ~= result.arrivals_supported then
+                return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "arrivals_capability_changed" })
+            end
+            if not result_bytes then result_bytes = #json.encode(snapshot) end
+            if #page_manga > page_size or pass_offset + #page_manga > pass_total_count then
+                return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "page_overflow" })
+            end
+            for _, manga in ipairs(page_manga) do
+                local manga_id = tostring(manga and manga.id or "")
+                if type(manga) ~= "table" or manga.id == nil or seen_in_pass[manga_id] then
+                    return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "duplicate_manga_id" })
+                end
+                seen_in_pass[manga_id] = true
+                if not seen_global[manga_id] then
+                    seen_global[manga_id] = true
+                    result_bytes = result_bytes + #json.encode(manga) + (#all_manga > 0 and 1 or 0)
+                    if result_bytes > limit then
+                        return { ok = false, error_kind = "too_large", stage = "library_manga",
+                            failure_reason = "too_large", response_bytes = result_bytes, manga_count = pass_total_count,
+                            error = LIBRARY_TOO_LARGE_ERROR }
+                    end
+                    all_manga[#all_manga + 1] = manga
+                end
+            end
             if result_bytes > limit then
                 return { ok = false, error_kind = "too_large", stage = "library_manga",
-                    failure_reason = "too_large", response_bytes = result_bytes, manga_count = total_count,
+                    failure_reason = "too_large", response_bytes = result_bytes, manga_count = pass_total_count,
                     error = LIBRARY_TOO_LARGE_ERROR }
             end
-            all_manga[#all_manga + 1] = manga
-        end
-        if result_bytes > limit then
-            return { ok = false, error_kind = "too_large", stage = "library_manga",
-                failure_reason = "too_large", response_bytes = result_bytes, manga_count = total_count,
-                error = LIBRARY_TOO_LARGE_ERROR }
-        end
-        if #all_manga == total_count and result.has_next_page == false then
-            return snapshot
-        end
-        if #page_manga < page_size or #all_manga == total_count or result.has_next_page == false then
-            return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "continuation_mismatch" })
+            pass_offset = pass_offset + #page_manga
+            if pass_offset == pass_total_count and result.has_next_page == false then
+                break
+            end
+            if #page_manga < page_size or pass_offset == pass_total_count or result.has_next_page == false then
+                return incompleteLibraryLoad(nil, { stage = "library_manga", failure_reason = "continuation_mismatch" })
+            end
         end
     end
+
+    snapshot.total_count = #all_manga
+    return snapshot
 end
 
-local function fetchLibrarySnapshot(credentials, filters)
+local function fetchLibrarySnapshot(credentials, filters, category_filter)
     local result = SuwayomiAPI.fetchCategories(credentials, { require_complete = true })
     if type(result) ~= "table" or result.ok ~= true or type(result.categories) ~= "table" then
         return incompleteLibraryLoad(type(result) == "table" and result.error or nil, {
@@ -105,7 +129,53 @@ local function fetchLibrarySnapshot(credentials, filters)
             failure_reason = (type(result) == "table" and result.error_kind) or "categories_failed",
         })
     end
-    local snapshot = fetchLibraryMangaPages(credentials, result.categories)
+    local passes = { {} }
+    if category_filter ~= nil and #category_filter > 0 then
+        local live_by_id = {}
+        for _, cat in ipairs(result.categories) do
+            if type(cat) == "table" and cat.id ~= nil then
+                live_by_id[tostring(cat.id)] = true
+            end
+        end
+        local matching_ids = {}
+        for _, id in ipairs(category_filter) do
+            id = tostring(id)
+            if live_by_id[id] then
+                matching_ids[#matching_ids + 1] = id
+            end
+        end
+        if #matching_ids == 0 then
+            return {
+                ok = true,
+                categories = result.categories,
+                manga = {},
+                total_count = 0,
+                arrivals_supported = true,
+                category_filter = category_filter,
+                no_matching_categories = true,
+            }
+        end
+        local has_default = false
+        local non_default_ids = {}
+        for _, id in ipairs(matching_ids) do
+            if id == "0" then
+                has_default = true
+            else
+                local num = tonumber(id)
+                if num and num > 0 and num == math.floor(num) then
+                    non_default_ids[#non_default_ids + 1] = num
+                end
+            end
+        end
+        passes = {}
+        if #non_default_ids > 0 then
+            passes[#passes + 1] = { category_ids = non_default_ids }
+        end
+        if has_default then
+            passes[#passes + 1] = { default_category = true }
+        end
+    end
+    local snapshot = fetchLibraryMangaPages(credentials, result.categories, passes, category_filter)
     if not snapshot.ok then return snapshot end
     local batch = {}
     local function loadBatch()
@@ -189,8 +259,11 @@ function RequestWorker:run(credentials, request, result_path)
         if request.action == "update_manga_library_state" then
             return SuwayomiAPI.updateMangaLibraryState(credentials, request.manga_id, request.in_library == true)
         end
+        if request.action == "fetch_categories" then
+            return SuwayomiAPI.fetchCategories(credentials, { require_complete = true })
+        end
         if request.action == "fetch_library_snapshot" then
-            return fetchLibrarySnapshot(credentials, request.scanlator_filters)
+            return fetchLibrarySnapshot(credentials, request.scanlator_filters, request.category_filter)
         end
         return {
             ok = false,

@@ -38,6 +38,11 @@ msgstr ""
 msgid "%1 active, %2 queued, %3 failed"
 msgstr ""
 
+msgid "%1 category"
+msgid_plural "%1 categories"
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "%1 chapter"
 msgid_plural "%1 chapters"
 msgstr[0] ""
@@ -114,6 +119,9 @@ msgstr ""
 msgid "Adding to library..."
 msgstr ""
 
+msgid "All categories"
+msgstr ""
+
 msgid "All manga"
 msgstr ""
 
@@ -145,6 +153,9 @@ msgid ""
 "downloaded file but keeps reading data. If a chapter is still downloading, "
 "request deletion again after it finishes. Turning this off does not cancel "
 "deletion requests already accepted."
+msgstr ""
+
+msgid "Apply"
 msgstr ""
 
 msgid "Apply filters"
@@ -325,6 +336,12 @@ msgstr ""
 msgid "Categories"
 msgstr ""
 
+msgid "Categories to load"
+msgstr ""
+
+msgid "Categories to load: %1"
+msgstr ""
+
 msgid "Category picker: %1"
 msgstr ""
 
@@ -477,6 +494,11 @@ msgid "Could not flush settings."
 msgstr ""
 
 msgid "Could not load Suwayomi extensions."
+msgstr ""
+
+msgid ""
+"Could not load categories from server, and no cached categories are "
+"available."
 msgstr ""
 
 msgid "Could not load chapters."
@@ -846,6 +868,9 @@ msgstr ""
 msgid "Filter name"
 msgstr ""
 
+msgid "Filtered categories"
+msgstr ""
+
 msgid "Finishing and deletion"
 msgstr ""
 
@@ -949,6 +974,9 @@ msgid ""
 "Latest found is chapter discovery time, including already-read chapters. "
 "Imported old chapters may look recent.\n"
 "\n"
+"Filtered categories means Library only loads and displays selected server "
+"categories configured in Categories to load.\n"
+"\n"
 "Sync pending means local read choices await synchronization.\n"
 "\n"
 "Library Refresh reloads known server data. It does not discover chapters "
@@ -965,6 +993,9 @@ msgid "Latest manga is not supported by this source."
 msgstr ""
 
 msgid "Library"
+msgstr ""
+
+msgid "Library category filter settings are unavailable."
 msgstr ""
 
 msgid "Library category picker"
@@ -1089,6 +1120,10 @@ msgid ""
 msgstr ""
 
 msgid "No chapters selected."
+msgstr ""
+
+msgid ""
+"No configured categories exist on the server. Update Categories to load."
 msgstr ""
 
 msgid "No description available."

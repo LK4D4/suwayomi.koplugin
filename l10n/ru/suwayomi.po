@@ -39,6 +39,13 @@ msgstr "%1 - по убыванию"
 msgid "%1 active, %2 queued, %3 failed"
 msgstr "Активных: %1, в очереди: %2, с ошибкой: %3"
 
+#, fuzzy
+msgid "%1 category"
+msgid_plural "%1 categories"
+msgstr[0] "%1 глава"
+msgstr[1] "%1 главы"
+msgstr[2] "%1 глав"
+
 msgid "%1 chapter"
 msgid_plural "%1 chapters"
 msgstr[0] "%1 глава"
@@ -135,6 +142,10 @@ msgstr "Добавить в библиотеку"
 msgid "Adding to library..."
 msgstr "Добавление в библиотеку..."
 
+#, fuzzy
+msgid "All categories"
+msgstr "Категории"
+
 msgid "All manga"
 msgstr "Вся манга"
 
@@ -175,6 +186,9 @@ msgstr ""
 "скачанный файл, но сохраняет данные чтения. Если глава ещё скачивается, "
 "повторите запрос удаления после завершения загрузки. Отключение настройки не "
 "отменяет уже принятые запросы удаления."
+
+msgid "Apply"
+msgstr ""
 
 msgid "Apply filters"
 msgstr "Применить фильтры"
@@ -374,6 +388,14 @@ msgstr "Нельзя добавить загрузки в очередь: сос
 msgid "Categories"
 msgstr "Категории"
 
+#, fuzzy
+msgid "Categories to load"
+msgstr "Категории"
+
+#, fuzzy
+msgid "Categories to load: %1"
+msgstr "Выбор категории: %1"
+
 msgid "Category picker: %1"
 msgstr "Выбор категории: %1"
 
@@ -560,6 +582,11 @@ msgstr "Не удалось сохранить настройки."
 
 msgid "Could not load Suwayomi extensions."
 msgstr "Не удалось загрузить расширения Suwayomi."
+
+msgid ""
+"Could not load categories from server, and no cached categories are "
+"available."
+msgstr ""
 
 msgid "Could not load chapters."
 msgstr "Не удалось загрузить главы."
@@ -950,6 +977,10 @@ msgstr "Фильтр"
 msgid "Filter name"
 msgstr "Название фильтра"
 
+#, fuzzy
+msgid "Filtered categories"
+msgstr "Категории"
+
 msgid "Finishing and deletion"
 msgstr "Завершение чтения и удаление"
 
@@ -1059,6 +1090,9 @@ msgid ""
 "Latest found is chapter discovery time, including already-read chapters. "
 "Imported old chapters may look recent.\n"
 "\n"
+"Filtered categories means Library only loads and displays selected server "
+"categories configured in Categories to load.\n"
+"\n"
 "Sync pending means local read choices await synchronization.\n"
 "\n"
 "Library Refresh reloads known server data. It does not discover chapters "
@@ -1076,6 +1110,10 @@ msgstr "Этот источник не поддерживает последни
 
 msgid "Library"
 msgstr "Библиотека"
+
+#, fuzzy
+msgid "Library category filter settings are unavailable."
+msgstr "Настройки выбора категории библиотеки недоступны."
 
 msgid "Library category picker"
 msgstr "Выбор категории библиотеки"
@@ -1214,6 +1252,10 @@ msgstr ""
 
 msgid "No chapters selected."
 msgstr "Главы не выбраны."
+
+msgid ""
+"No configured categories exist on the server. Update Categories to load."
+msgstr ""
 
 msgid "No description available."
 msgstr "Описание недоступно."

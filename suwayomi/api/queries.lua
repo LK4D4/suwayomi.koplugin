@@ -177,12 +177,32 @@ end
 
 local function buildLibraryMangaQuery(options, fields)
     options = options or {}
-    local variables = {
-        filter = {
-            inLibrary = {
-                equalTo = true,
-            },
+    local filter = {
+        inLibrary = {
+            equalTo = true,
         },
+    }
+    if options.default_category then
+        filter.categoryId = {
+            isNull = true,
+        }
+    elseif options.category_ids and #options.category_ids > 0 then
+        local ids = {}
+        for _, id in ipairs(options.category_ids) do
+            local num = tonumber(id)
+            if num and num > 0 and num == math.floor(num) then
+                ids[#ids + 1] = num
+            end
+        end
+        if #ids > 0 then
+            table.sort(ids)
+            filter.categoryId = {
+                ["in"] = ids,
+            }
+        end
+    end
+    local variables = {
+        filter = filter,
         first = normalizeNumber(options.first, 100),
         offset = normalizeNumber(options.offset, 0),
     }

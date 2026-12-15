@@ -1225,4 +1225,125 @@ function BrowseUI.updateLibraryMangaMenu(menu, manga_list, onSelectCallback, opt
     })
 end
 
+function BrowseUI.showCategoriesToLoadMenu(options)
+    local UIManager = require("ui/uimanager")
+    options = options or {}
+    local categories = options.categories or {}
+    local draft = {}
+    local is_all = true
+    if type(options.current_filter) == "table" and #options.current_filter > 0 then
+        is_all = false
+        for _, id in ipairs(options.current_filter) do
+            draft[tostring(id)] = true
+        end
+    end
+
+    local menu
+    local function applySelection()
+        local selected_ids = nil
+        if not is_all then
+            selected_ids = {}
+            for id in pairs(draft) do
+                selected_ids[#selected_ids + 1] = id
+            end
+            if #selected_ids == 0 then
+                selected_ids = nil
+            else
+                table.sort(selected_ids, function(a, b)
+                    return (tonumber(a) or 0) < (tonumber(b) or 0)
+                end)
+            end
+        end
+        if menu then
+            UIManager:close(menu)
+        end
+        if options.on_apply then
+            options.on_apply(selected_ids)
+        end
+    end
+
+    local function buildRows()
+        local rows = {}
+        table.insert(rows, {
+            text = I18n.t("All categories"),
+            mandatory = is_all and "✓" or nil,
+            selected = is_all,
+            checked = is_all,
+            all_categories = true,
+            callback = function()
+                draft = {}
+                is_all = true
+                if menu then
+                    menu.item_table = buildRows()
+                    if menu.updateItems then
+                        menu:updateItems(nil, true)
+                    end
+                end
+            end,
+        })
+
+        for _, category in ipairs(categories) do
+            local cat_id = tostring(category and category.id or "")
+            local selected = not is_all and draft[cat_id] == true
+            local mandatory_parts = {}
+            if selected then
+                mandatory_parts[#mandatory_parts + 1] = "✓"
+            end
+            if category and category.manga_count ~= nil then
+                mandatory_parts[#mandatory_parts + 1] = I18n.count(category.manga_count, "%1 manga", "%1 manga")
+            end
+            local mandatory = #mandatory_parts > 0 and table.concat(mandatory_parts, "  ") or nil
+            table.insert(rows, {
+                text = (category and (category.name or tostring(category.id))) or cat_id,
+                mandatory = mandatory,
+                selected = selected,
+                checked = selected,
+                category = category,
+                callback = function()
+                    if is_all then
+                        is_all = false
+                        draft = { [cat_id] = true }
+                    else
+                        if draft[cat_id] then
+                            draft[cat_id] = nil
+                            local count = 0
+                            for _ in pairs(draft) do count = count + 1 end
+                            if count == 0 then
+                                is_all = true
+                            end
+                        else
+                            draft[cat_id] = true
+                        end
+                    end
+                    if menu then
+                        menu.item_table = buildRows()
+                        if menu.updateItems then
+                            menu:updateItems(nil, true)
+                        end
+                    end
+                end,
+            })
+        end
+        return rows
+    end
+
+    local show_options = {
+        title = options.title or I18n.t("Categories to load"),
+        title_bar_left_icon = options.title_bar_left_icon or "appbar.menu",
+        item_table = buildRows(),
+        close_callback = options.close_callback,
+        on_title_bar_left_hold = function()
+            applySelection()
+            return true
+        end,
+    }
+    if options.on_title_bar_left_tap then
+        show_options.on_title_bar_left_tap = options.on_title_bar_left_tap
+    end
+
+    menu = getListMenu().show(show_options)
+    menu.apply = applySelection
+    return menu
+end
+
 return BrowseUI

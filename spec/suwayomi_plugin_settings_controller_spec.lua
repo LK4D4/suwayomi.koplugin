@@ -1218,6 +1218,43 @@ describe("suwayomi/plugin/settings_controller", function()
         assert.are.equal("Library category picker settings are unavailable.", unavailable_state.messages[#unavailable_state.messages])
     end)
 
+    it("displays categories to load summary and delegates to client", function()
+        local plugin, state = installController()
+        local library_item = findMenuItem(plugin:buildSettingsMenu(), "Library").sub_item_table[2]
+
+        assert.are.equal("Categories to load: All categories", library_item.text_func())
+
+        -- Unavailable client reports error
+        library_item.callback(state.touchmenu)
+        assert.are.equal("Library category filter settings are unavailable.", state.messages[#state.messages])
+
+        -- Available client receives showCategoriesToLoad and on_apply refreshes menu
+        local client_called_session, client_called_options
+        plugin.client = {
+            showCategoriesToLoad = function(_, session, options)
+                client_called_session = session
+                client_called_options = options
+            end,
+        }
+
+        library_item.callback(state.touchmenu)
+        assert.is_nil(client_called_session)
+        assert.is_table(client_called_options)
+        assert.is_function(client_called_options.on_apply)
+
+        local prev_refresh = state.refresh_count
+        client_called_options.on_apply()
+        assert.are.equal(prev_refresh + 1, state.refresh_count)
+
+        -- Filter summary with 1 category and 2 categories
+        local settings = require("suwayomi/settings")
+        settings:saveLibraryCategoryFilter(state.credentials, { "1" })
+        assert.are.equal("Categories to load: 1 category", library_item.text_func())
+
+        settings:saveLibraryCategoryFilter(state.credentials, { "0", "1" })
+        assert.are.equal("Categories to load: 2 categories", library_item.text_func())
+    end)
+
     it("builds delete chapter settings and saves their changes", function()
         local plugin, state = installController()
         local download_items = findMenuItem(plugin:buildSettingsMenu(), "Downloads").sub_item_table

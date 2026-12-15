@@ -55,6 +55,7 @@ SuwayomiUI.showLibraryCategoryMenu = BrowseUI.showLibraryCategoryMenu
 SuwayomiUI.updateLibraryCategoryMenu = BrowseUI.updateLibraryCategoryMenu
 SuwayomiUI.showLibraryMangaMenu = BrowseUI.showLibraryMangaMenu
 SuwayomiUI.updateLibraryMangaMenu = BrowseUI.updateLibraryMangaMenu
+SuwayomiUI.showCategoriesToLoadMenu = BrowseUI.showCategoriesToLoadMenu
 
 SuwayomiUI.buildDownloadsMenuTable = DownloadsUI.buildDownloadsMenuTable
 SuwayomiUI.showDownloadsMenu = DownloadsUI.showDownloadsMenu

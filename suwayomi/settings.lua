@@ -460,6 +460,57 @@ function SuwayomiSettings:saveLibraryCategoryPickerBehavior(behavior)
     return normalized
 end
 
+function SuwayomiSettings:normalizeLibraryCategoryFilter(categories)
+    if type(categories) ~= "table" then return nil end
+    local seen, ids = {}, {}
+    for _, item in ipairs(categories) do
+        local id
+        if type(item) == "table" and item.id ~= nil then
+            id = tostring(item.id)
+        elseif item ~= nil then
+            id = tostring(item)
+        end
+        if id then
+            local num = tonumber(id)
+            if id == "0" or (num and num > 0 and num <= 9007199254740991 and num == math.floor(num)) then
+                if not seen[id] then
+                    seen[id] = true
+                    ids[#ids + 1] = id
+                end
+            end
+        end
+    end
+    if #ids == 0 then return nil end
+    table.sort(ids, function(a, b)
+        return (tonumber(a) or 0) < (tonumber(b) or 0)
+    end)
+    return ids
+end
+
+function SuwayomiSettings:loadLibraryCategoryFilter(credentials_or_url)
+    local scope = self:normalizeEndpointScope(
+        type(credentials_or_url) == "table" and credentials_or_url.server_url or credentials_or_url
+    )
+    if not scope then return nil end
+    local saved = self:getStore():readKey("library_category_filters", {})
+    if type(saved) ~= "table" then return nil end
+    return self:normalizeLibraryCategoryFilter(saved[scope])
+end
+
+function SuwayomiSettings:saveLibraryCategoryFilter(credentials_or_url, categories)
+    local scope = self:normalizeEndpointScope(
+        type(credentials_or_url) == "table" and credentials_or_url.server_url or credentials_or_url
+    )
+    if not scope then return nil, "invalid_endpoint_scope" end
+    local normalized = self:normalizeLibraryCategoryFilter(categories)
+    local saved = self:getStore():readKey("library_category_filters", {})
+    local filters = type(saved) == "table" and copyTable(saved) or {}
+    filters[scope] = normalized
+    local ok, err = self:getStore():saveKey("library_category_filters", filters)
+    if not ok then return nil, err end
+    return normalized
+end
+
 function SuwayomiSettings:normalizeLibrarySortMode(mode)
     if mode == "title" or mode == "latest_arrivals" then return mode end
     return "latest_arrivals"
@@ -514,9 +565,29 @@ local function usableLibraryRows(rows)
     return count == #rows
 end
 
+local function categoryFiltersEqual(left, right)
+    if left == nil and right == nil then return true end
+    if type(left) ~= "table" or type(right) ~= "table" then return false end
+    if #left ~= #right then return false end
+    for index = 1, #left do
+        if tostring(left[index]) ~= tostring(right[index]) then return false end
+    end
+    return true
+end
+
+local function usableCategoryFilter(filter)
+    if filter == nil then return true end
+    if type(filter) ~= "table" then return false end
+    for _, id in ipairs(filter) do
+        if type(id) ~= "string" or id == "" then return false end
+    end
+    return true
+end
+
 local function usableLibraryCache(cache)
     return type(cache) == "table" and cache.version == 1
         and usableLibraryRows(cache.manga) and usableLibraryRows(cache.categories)
+        and usableCategoryFilter(cache.category_filter)
 end
 
 local function copyLibraryValue(value)
@@ -530,6 +601,8 @@ function SuwayomiSettings:loadLibraryCache(credentials)
     local scope = self:normalizeEndpointScope(credentials and credentials.server_url)
     local cache = self:getStore():readKey("library_cache")
     if not scope or not usableLibraryCache(cache) or cache.endpoint_scope ~= scope then return nil end
+    local current_filter = self:loadLibraryCategoryFilter(credentials)
+    if not categoryFiltersEqual(cache.category_filter, current_filter) then return nil end
     return copyLibraryValue(cache)
 end
 
@@ -538,6 +611,7 @@ function SuwayomiSettings:saveLibraryCache(credentials, listing)
     local cache = {
         version = 1,
         endpoint_scope = scope,
+        category_filter = self:normalizeLibraryCategoryFilter(listing and listing.category_filter),
         manga = listing and listing.manga,
         categories = listing and listing.categories,
         arrivals_supported = listing and listing.arrivals_supported,
@@ -546,6 +620,16 @@ function SuwayomiSettings:saveLibraryCache(credentials, listing)
     local ok, err = self:getStore():saveKey("library_cache", copyLibraryValue(cache))
     if not ok then return nil, err end
     return cache
+end
+
+function SuwayomiSettings:loadLibraryCategories(credentials)
+    local scope = self:normalizeEndpointScope(credentials and credentials.server_url)
+    local cache = self:getStore():readKey("library_cache")
+    if not scope or type(cache) ~= "table" or cache.version ~= 1
+        or cache.endpoint_scope ~= scope or not usableLibraryRows(cache.categories) then
+        return nil
+    end
+    return copyLibraryValue(cache.categories)
 end
 
 local function usableChapterCacheValue(value, visiting)
