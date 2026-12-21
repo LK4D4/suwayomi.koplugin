@@ -1,6 +1,6 @@
 -- Boundary: Browse extension management worker process.
 --
--- Responsibility: load/fetch/install/update/uninstall extensions in a subprocess-friendly
+-- Responsibility: load/fetch/install/update/update_all/uninstall extensions in a subprocess-friendly
 -- module and write compact JSON results for Browse controller polling.
 -- Owned state: none.
 -- Dependencies: Suwayomi API facade and shared subprocess result-file helpers.
@@ -13,11 +13,57 @@ local SubprocessJob = require("suwayomi/subprocess/job")
 local ExtensionWorker = {}
 local SOURCE_REFRESH_RETRY_DELAYS_SECONDS = { 0.5, 1, 2 }
 
+local function trim(value)
+    if value == nil then
+        return ""
+    end
+    return tostring(value):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function normalizePkgNames(pkg_names)
+    local normalized = {}
+    local seen = {}
+    if type(pkg_names) ~= "table" then
+        return normalized
+    end
+    for _, pkg_name in ipairs(pkg_names) do
+        if type(pkg_name) == "string" or type(pkg_name) == "number" then
+            local trimmed = trim(pkg_name)
+            if trimmed ~= "" and not seen[trimmed] then
+                seen[trimmed] = true
+                table.insert(normalized, trimmed)
+            end
+        end
+    end
+    return normalized
+end
+
+local function normalizeDisplayNames(display_names)
+    local normalized = {}
+    if type(display_names) ~= "table" then
+        return normalized
+    end
+    for key, value in pairs(display_names) do
+        if type(key) == "string" or type(key) == "number" then
+            local trimmed_key = trim(key)
+            if trimmed_key ~= "" and (type(value) == "string" or type(value) == "number") then
+                local trimmed_value = trim(value)
+                if trimmed_value ~= "" then
+                    normalized[trimmed_key] = trimmed_value
+                end
+            end
+        end
+    end
+    return normalized
+end
+
 local function normalizeRequest(request)
     request = type(request) == "table" and request or {}
     return {
         action = request.action or "fetch",
         pkg_name = request.pkg_name,
+        pkg_names = normalizePkgNames(request.pkg_names),
+        display_names = normalizeDisplayNames(request.display_names),
     }
 end
 
@@ -26,6 +72,38 @@ local function normalizeResult(result)
     result.ok = result.ok == true
     result.extensions = type(result.extensions) == "table" and result.extensions or {}
     result.sources = type(result.sources) == "table" and result.sources or {}
+    if result.action == "update_all" or result.updated_pkg_names ~= nil then
+        local normalized_updated = {}
+        if type(result.updated_pkg_names) == "table" then
+            for _, pkg_name in ipairs(result.updated_pkg_names) do
+                if type(pkg_name) == "string" and pkg_name ~= "" then
+                    table.insert(normalized_updated, pkg_name)
+                end
+            end
+        end
+        result.updated_pkg_names = normalized_updated
+    end
+    if result.action == "update_all" or result.failed ~= nil then
+        local normalized_failed = {}
+        if type(result.failed) == "table" then
+            for _, entry in ipairs(result.failed) do
+                if type(entry) == "table" then
+                    local item = {
+                        pkg_name = entry.pkg_name ~= nil and tostring(entry.pkg_name) or "",
+                        error = entry.error ~= nil and tostring(entry.error) or nil,
+                    }
+                    if entry.name ~= nil and entry.name ~= "" then
+                        item.name = tostring(entry.name)
+                    end
+                    table.insert(normalized_failed, item)
+                end
+            end
+        end
+        result.failed = normalized_failed
+    end
+    if result.requested_count ~= nil then
+        result.requested_count = tonumber(result.requested_count)
+    end
     return result
 end
 
@@ -202,6 +280,90 @@ function ExtensionWorker:run(credentials, request, result_path)
                 updated.action = request.action
                 return updated
             end
+        end)
+    elseif request.action == "update_all" then
+        result = runSafely(request.action, function()
+            if #request.pkg_names == 0 then
+                return {
+                    ok = false,
+                    action = "update_all",
+                    error = "No extensions to update.",
+                    updated_pkg_names = {},
+                    failed = {},
+                    extensions = {},
+                    sources = {},
+                }
+            end
+
+            local updated_pkg_names = {}
+            local updated_extensions = {}
+            local failed = {}
+            for _, pkg_name in ipairs(request.pkg_names) do
+                local call_ok, updated = pcall(SuwayomiAPI.updateExtension, credentials, pkg_name, "update")
+                if call_ok and type(updated) == "table" and updated.ok then
+                    table.insert(updated_pkg_names, pkg_name)
+                    if type(updated.extension) == "table" then
+                        table.insert(updated_extensions, updated.extension)
+                    end
+                else
+                    local err_msg
+                    if not call_ok then
+                        err_msg = tostring(updated)
+                    elseif type(updated) == "table" and updated.error ~= nil and updated.error ~= "" then
+                        err_msg = tostring(updated.error)
+                    else
+                        err_msg = "Could not update Suwayomi extension."
+                    end
+                    table.insert(failed, {
+                        pkg_name = pkg_name,
+                        name = request.display_names[pkg_name],
+                        error = err_msg,
+                    })
+                end
+            end
+
+            local ext_call_ok, extensions = pcall(loadExtensions, credentials, false)
+            if not ext_call_ok then
+                extensions = { ok = false, error = tostring(extensions) }
+            elseif type(extensions) ~= "table" then
+                extensions = {}
+            end
+            local extensions_ok = extensions.ok == true
+
+            local source_refresh_ok
+            local source_refresh_error
+            local refreshed_sources = {}
+            if #updated_pkg_names > 0 then
+                local src_call_ok, sources = pcall(fetchSourcesAfterAction, credentials, "update", nil)
+                if not src_call_ok then
+                    sources = { ok = false, error = tostring(sources) }
+                elseif type(sources) ~= "table" then
+                    sources = {}
+                end
+                local sources_ok = sources.ok == true
+                source_refresh_ok = sources_ok
+                if not sources_ok then
+                    source_refresh_error = sources.error
+                elseif type(sources.sources) == "table" then
+                    refreshed_sources = sources.sources
+                end
+            end
+
+            return {
+                ok = #updated_pkg_names > 0,
+                action = "update_all",
+                requested_count = #request.pkg_names,
+                updated_pkg_names = updated_pkg_names,
+                failed = failed,
+                extension_refresh_ok = extensions_ok,
+                extension_refresh_error = not extensions_ok and extensions.error or nil,
+                source_refresh_ok = source_refresh_ok,
+                source_refresh_error = source_refresh_error,
+                extensions = extensions_ok and type(extensions.extensions) == "table"
+                    and extensions.extensions
+                    or updated_extensions,
+                sources = refreshed_sources,
+            }
         end)
     else
         result = {

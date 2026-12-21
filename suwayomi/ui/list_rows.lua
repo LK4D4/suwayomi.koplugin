@@ -296,17 +296,34 @@ function ListRows.buildExtensionMenuTable(extensions, options)
     local show_empty_sections = options.show_empty_sections == true
         and (#updates + #obsolete + #installed + #available) > 0
 
-    local function appendSection(label, group, show_empty)
+    local update_all_count = tonumber(options.update_all_count) or #updates
+    local function appendSection(label, group, show_empty, extra_row)
         if #group == 0 and not show_empty then
             return
         end
         table.insert(menu_table, ListRows.buildSectionHeaderRow(sectionTitle(label, #group)))
+        if extra_row then
+            table.insert(menu_table, extra_row)
+        end
         for _index, extension in ipairs(group) do
             table.insert(menu_table, ListRows.buildExtensionRow(extension, options))
         end
     end
 
-    appendSection(I18n.t("Updates"), updates)
+    local update_all_row
+    if options.on_update_all and #updates > 0 and update_all_count >= 2 then
+        update_all_row = {
+            text = I18n.f("Update all (%1)", update_all_count),
+            title_bold = true,
+            keep_menu_open = true,
+            is_update_all_row = true,
+            callback = function()
+                options.on_update_all()
+            end,
+        }
+    end
+
+    appendSection(I18n.t("Updates"), updates, false, update_all_row)
     appendSection(I18n.t("Obsolete"), obsolete)
     appendSection(I18n.t("Installed"), installed, show_empty_sections)
     appendSection(I18n.t("Available"), available, show_empty_sections)

@@ -608,4 +608,313 @@ describe("suwayomi/browse/extension_worker", function()
         assert.is_false(result.updated_extension.is_installed)
         assert.are.equal(0, #result.sources)
     end)
+
+    it("updates all deduplicated extensions sequentially and refreshes stored extensions and sources once on full success", function()
+        local calls = {}
+        package.preload["suwayomi/api"] = function()
+            return {
+                updateExtension = function(_, pkg_name, action)
+                    table.insert(calls, action .. ":" .. pkg_name)
+                    return {
+                        ok = true,
+                        extension = { pkg_name = pkg_name, name = pkg_name, is_installed = true, has_update = false },
+                    }
+                end,
+                updateExtensions = function()
+                    error("updateExtensions must not be called")
+                end,
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
+                    return {
+                        ok = true,
+                        extensions = {
+                            { pkg_name = "pkg.alpha", name = "Alpha", is_installed = true, has_update = false },
+                            { pkg_name = "pkg.beta", name = "Beta", is_installed = true, has_update = false },
+                        },
+                    }
+                end,
+                fetchExtensions = function()
+                    error("fetchExtensions must not be called when queryExtensions succeeds")
+                end,
+                fetchSources = function()
+                    table.insert(calls, "fetchSources")
+                    return {
+                        ok = true,
+                        sources = {
+                            { id = "s1", name = "Alpha Source" },
+                            { id = "s2", name = "Beta Source" },
+                        },
+                    }
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local result = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "update_all",
+            pkg_names = { " pkg.alpha ", "", "pkg.beta", "pkg.alpha" },
+            display_names = { ["pkg.alpha"] = "Alpha", ["pkg.beta"] = "Beta" },
+        }, "/settings/extensions_update_all_ok.json")
+
+        assert.is_true(result.ok)
+        assert.are.equal("update_all", result.action)
+        assert.are.equal(2, result.requested_count)
+        assert.are.same({ "pkg.alpha", "pkg.beta" }, result.updated_pkg_names)
+        assert.are.same({}, result.failed)
+        assert.is_true(result.extension_refresh_ok)
+        assert.is_true(result.source_refresh_ok)
+        assert.are.equal(2, #result.extensions)
+        assert.are.equal(2, #result.sources)
+        assert.are.same({
+            "update:pkg.alpha",
+            "update:pkg.beta",
+            "queryExtensions",
+            "fetchSources",
+        }, calls)
+        assert.are.same(result, worker:readResult("/settings/extensions_update_all_ok.json"))
+    end)
+
+    it("continues update_all on thrown errors and ok=false responses and records partial failures", function()
+        local calls = {}
+        package.preload["suwayomi/api"] = function()
+            return {
+                updateExtension = function(_, pkg_name, action)
+                    table.insert(calls, action .. ":" .. pkg_name)
+                    if pkg_name == "pkg.throw" then
+                        error("network timeout")
+                    end
+                    if pkg_name == "pkg.fail" then
+                        return {
+                            ok = false,
+                            error = "HTTP 500",
+                        }
+                    end
+                    return {
+                        ok = true,
+                        extension = { pkg_name = pkg_name, name = "Good Ext", is_installed = true, has_update = false },
+                    }
+                end,
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
+                    return {
+                        ok = true,
+                        extensions = {
+                            { pkg_name = "pkg.good", name = "Good Ext", is_installed = true, has_update = false },
+                        },
+                    }
+                end,
+                fetchExtensions = function()
+                    error("fetchExtensions must not be called when queryExtensions succeeds")
+                end,
+                fetchSources = function()
+                    table.insert(calls, "fetchSources")
+                    return {
+                        ok = true,
+                        sources = {
+                            { id = "s-good", name = "Good Source" },
+                        },
+                    }
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local result = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "update_all",
+            pkg_names = { "pkg.throw", "pkg.good", "pkg.fail" },
+            display_names = { ["pkg.throw"] = "Throw Ext", ["pkg.good"] = "Good Ext", ["pkg.fail"] = "Fail Ext" },
+        }, "/settings/extensions_update_all_partial.json")
+
+        assert.is_true(result.ok)
+        assert.are.equal(3, result.requested_count)
+        assert.are.same({ "pkg.good" }, result.updated_pkg_names)
+        assert.are.equal(2, #result.failed)
+        assert.are.equal("pkg.throw", result.failed[1].pkg_name)
+        assert.are.equal("Throw Ext", result.failed[1].name)
+        assert.truthy(result.failed[1].error:match("network timeout"))
+        assert.are.same({
+            pkg_name = "pkg.fail",
+            name = "Fail Ext",
+            error = "HTTP 500",
+        }, result.failed[2])
+        assert.are.same({
+            "update:pkg.throw",
+            "update:pkg.good",
+            "update:pkg.fail",
+            "queryExtensions",
+            "fetchSources",
+        }, calls)
+        assert.are.same(result, worker:readResult("/settings/extensions_update_all_partial.json"))
+    end)
+
+    it("falls back to fetchExtensions after update_all only on queryExtensions schema error", function()
+        local calls = {}
+        package.preload["suwayomi/api"] = function()
+            return {
+                updateExtension = function(_, pkg_name, action)
+                    table.insert(calls, action .. ":" .. pkg_name)
+                    return {
+                        ok = true,
+                        extension = { pkg_name = pkg_name, name = pkg_name, is_installed = true, has_update = false },
+                    }
+                end,
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
+                    return { ok = false, schema_error = true, error = 'Cannot query field "extensions"' }
+                end,
+                fetchExtensions = function()
+                    table.insert(calls, "fetchExtensions")
+                    return {
+                        ok = true,
+                        extensions = {
+                            { pkg_name = "pkg.alpha", name = "Alpha", is_installed = true, has_update = false },
+                            { pkg_name = "pkg.beta", name = "Beta", is_installed = true, has_update = false },
+                        },
+                    }
+                end,
+                fetchSources = function()
+                    table.insert(calls, "fetchSources")
+                    return { ok = true, sources = {} }
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local result = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "update_all",
+            pkg_names = { "pkg.alpha", "pkg.beta" },
+        }, "/settings/extensions_update_all_schema_fallback.json")
+
+        assert.is_true(result.ok)
+        assert.is_true(result.extension_refresh_ok)
+        assert.are.equal(2, #result.extensions)
+        assert.are.same({
+            "update:pkg.alpha",
+            "update:pkg.beta",
+            "queryExtensions",
+            "fetchExtensions",
+            "fetchSources",
+        }, calls)
+    end)
+
+    it("retains every updated extension when update_all refresh fails without schema error", function()
+        local calls = {}
+        package.preload["suwayomi/api"] = function()
+            return {
+                updateExtension = function(_, pkg_name, action)
+                    table.insert(calls, action .. ":" .. pkg_name)
+                    return {
+                        ok = true,
+                        extension = { pkg_name = pkg_name, name = pkg_name, is_installed = true, has_update = false },
+                    }
+                end,
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
+                    return { ok = false, error = "Extension catalog timed out." }
+                end,
+                fetchExtensions = function()
+                    error("fetchExtensions must not be called on non-schema error")
+                end,
+                fetchSources = function()
+                    table.insert(calls, "fetchSources")
+                    return { ok = true, sources = {} }
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local result = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "update_all",
+            pkg_names = { "pkg.alpha", "pkg.beta" },
+        }, "/settings/extensions_update_all_refresh_fail.json")
+
+        assert.is_true(result.ok)
+        assert.is_false(result.extension_refresh_ok)
+        assert.are.equal("Extension catalog timed out.", result.extension_refresh_error)
+        assert.are.equal(2, #result.extensions)
+        assert.are.equal("pkg.alpha", result.extensions[1].pkg_name)
+        assert.are.equal("pkg.beta", result.extensions[2].pkg_name)
+        assert.are.same({
+            "update:pkg.alpha",
+            "update:pkg.beta",
+            "queryExtensions",
+            "fetchSources",
+        }, calls)
+    end)
+
+    it("skips source refresh and refreshes stored extensions once when every update_all item fails", function()
+        local calls = {}
+        package.preload["suwayomi/api"] = function()
+            return {
+                updateExtension = function(_, pkg_name, action)
+                    table.insert(calls, action .. ":" .. pkg_name)
+                    return {
+                        ok = false,
+                        error = "APK download failed",
+                    }
+                end,
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
+                    return {
+                        ok = true,
+                        extensions = {
+                            { pkg_name = "pkg.one", name = "One", is_installed = true, has_update = true },
+                            { pkg_name = "pkg.two", name = "Two", is_installed = true, has_update = true },
+                        },
+                    }
+                end,
+                fetchExtensions = function()
+                    error("fetchExtensions must not be called when queryExtensions succeeds")
+                end,
+                fetchSources = function()
+                    table.insert(calls, "fetchSources")
+                    return { ok = true, sources = {} }
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local result = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "update_all",
+            pkg_names = { "pkg.one", "pkg.two" },
+            display_names = { ["pkg.one"] = "One", ["pkg.two"] = "Two" },
+        }, "/settings/extensions_update_all_fail.json")
+
+        assert.is_false(result.ok)
+        assert.are.equal("update_all", result.action)
+        assert.are.equal(2, result.requested_count)
+        assert.are.same({}, result.updated_pkg_names)
+        assert.are.equal(2, #result.failed)
+        assert.is_true(result.extension_refresh_ok)
+        assert.is_nil(result.source_refresh_ok)
+        assert.are.equal(2, #result.extensions)
+        assert.are.same({}, result.sources)
+        assert.are.same({
+            "update:pkg.one",
+            "update:pkg.two",
+            "queryExtensions",
+        }, calls)
+    end)
+
+    it("returns an error when update_all receives no valid package names", function()
+        package.preload["suwayomi/api"] = function()
+            return {
+                updateExtension = function()
+                    error("should not call updateExtension")
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local result = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "update_all",
+            pkg_names = { "", "   " },
+        }, "/settings/extensions_update_all_empty.json")
+
+        assert.is_false(result.ok)
+        assert.are.equal("update_all", result.action)
+        assert.are.equal("No extensions to update.", result.error)
+        assert.are.same({}, result.updated_pkg_names)
+        assert.are.same({}, result.failed)
+    end)
 end)

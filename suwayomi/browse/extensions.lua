@@ -1,7 +1,7 @@
 -- Boundary: Browse extension management flow.
 --
 -- Responsibility: render extension menus, filter extensions by session language,
--- NSFW preference, and search query, and coordinate extension load/fetch/install/update/uninstall
+-- NSFW preference, and search query, and coordinate extension load/fetch/install/update/update_all/uninstall
 -- worker results without blocking KOReader UI callbacks on network work.
 -- Owned state: plugin-bound current extension menu/action, session language/search filters, and active worker.
 -- Dependencies: KOReader UI helpers, plugin i18n facade, Suwayomi settings,
@@ -102,12 +102,35 @@ local function filterExtensionsBySearch(extensions, query)
     return filtered
 end
 
+local function collectUpdatableExtensions(extensions)
+    local pkg_names = {}
+    local display_names = {}
+    local seen = {}
+    for _, extension in ipairs(extensions or {}) do
+        if type(extension) == "table" and extension.has_update == true then
+            local pkg_name = trim(extension.pkg_name)
+            if pkg_name ~= "" and not seen[pkg_name] then
+                seen[pkg_name] = true
+                table.insert(pkg_names, pkg_name)
+                local name = trim(extension.name)
+                if name ~= "" then
+                    display_names[pkg_name] = name
+                end
+            end
+        end
+    end
+    return pkg_names, display_names
+end
+
 local function extensionTimeoutMessage(action)
     if action == "install" then
         return I18n.t("Extension install timed out.")
     end
     if action == "update" then
         return I18n.t("Extension update timed out.")
+    end
+    if action == "update_all" then
+        return I18n.t("Batch extension update timed out.")
     end
     if action == "uninstall" then
         return I18n.t("Extension uninstall timed out.")
@@ -130,6 +153,12 @@ local function refreshWarningMessage(action, refresh_kind, error_message)
     end
     if action == "update" and refresh_kind == "source" then
         return I18n.f("Extension update succeeded, but source refresh failed: %1", error_message)
+    end
+    if action == "update_all" and refresh_kind == "extension" then
+        return I18n.f("Batch extension update finished, but extension list refresh failed: %1", error_message)
+    end
+    if action == "update_all" and refresh_kind == "source" then
+        return I18n.f("Batch extension update finished, but source refresh failed: %1", error_message)
     end
     if action == "uninstall" and refresh_kind == "extension" then
         return I18n.f("Extension uninstall succeeded, but extension list refresh failed: %1", error_message)
@@ -208,12 +237,21 @@ function Methods:startExtensionWorker(credentials, request, options)
         )
     end
 
+    local timeout_seconds = self.source_fetch_watchdog_timeout_seconds
+    if request.action == "update_all" then
+        local base = tonumber(self.source_fetch_watchdog_timeout_seconds) or 60
+        local per_ext = 30
+        local max_timeout = 600
+        local pkg_count = type(request.pkg_names) == "table" and #request.pkg_names or 0
+        timeout_seconds = math.min(max_timeout, base + (pkg_count * per_ext))
+    end
+
     active = SubprocessJob.start({
         active = active,
         ffi_util = FFIUtil,
         ui_manager = UIManager,
         poll_interval_seconds = self.source_fetch_poll_interval_seconds,
-        timeout_seconds = self.source_fetch_watchdog_timeout_seconds,
+        timeout_seconds = timeout_seconds,
         run = function(path)
             SuwayomiExtensionWorker:run(credentials, request, path)
         end,
@@ -279,6 +317,22 @@ function Methods:cancelExtensionWorker()
     return true
 end
 
+local function formatFailedExtensionNames(failed)
+    local labels = {}
+    for _, entry in ipairs(failed or {}) do
+        if type(entry) == "table" then
+            local label = entry.name
+            if not label or label == "" then
+                label = entry.pkg_name
+            end
+            if label and label ~= "" then
+                table.insert(labels, label)
+            end
+        end
+    end
+    return table.concat(labels, ", ")
+end
+
 function Methods:finishExtensionWorker(active, result)
     if active and active.canceled then
         return false
@@ -297,11 +351,59 @@ function Methods:finishExtensionWorker(active, result)
         and result.action ~= "fetch"
         and result.action ~= "load"
         and result.source_refresh_ok ~= false
+        and (result.action ~= "update_all" or #(result.updated_pkg_names or {}) > 0)
     then
         self:saveSourceCache(active and active.credentials, result.sources)
         refreshVisibleSourceList(self, active and active.credentials, result.sources)
     end
     showRefreshWarnings(self, result)
+
+    if result and result.action == "update_all" then
+        local updated = type(result.updated_pkg_names) == "table" and result.updated_pkg_names or {}
+        local failed = type(result.failed) == "table" and result.failed or {}
+        if #updated > 0 or #failed > 0 then
+            if self.showMessage then
+                if #updated > 0 and #failed == 0 then
+                    self:showMessage(I18n.count(#updated, "Updated 1 extension.", "Updated %1 extensions."))
+                elseif #updated > 0 and #failed > 0 then
+                    local total = tonumber(result.requested_count) or (#updated + #failed)
+                    self:showMessage(I18n.nf(
+                        total,
+                        "Updated %1 of %2 extension. Failed: %3",
+                        "Updated %1 of %2 extensions. Failed: %3",
+                        #updated,
+                        total,
+                        formatFailedExtensionNames(failed)
+                    ))
+                else
+                    local first_error = type(failed[1]) == "table" and failed[1].error or nil
+                    if not first_error or first_error == "" then
+                        first_error = I18n.t("Unknown error")
+                    end
+                    self:showMessage(I18n.nf(
+                        #failed,
+                        "Failed to update 1 extension: %2",
+                        "Failed to update %1 extensions: %2",
+                        #failed,
+                        first_error
+                    ))
+                end
+            end
+            if result.ok or result.extension_refresh_ok == true then
+                self:showFetchedExtensions({
+                    ok = true,
+                    action = "update_all",
+                    extensions = type(result.extensions) == "table" and result.extensions or {},
+                }, {
+                    credentials = active and active.credentials,
+                    action = "update_all",
+                    force_new = active and active.options and active.options.force_new,
+                })
+            end
+            return true
+        end
+    end
+
     self:showFetchedExtensions(result, {
         credentials = active and active.credentials,
         action = result and result.action,
@@ -501,6 +603,30 @@ end
 buildExtensionMenuOptions = function(self, target_menu, options, get_menu)
     options = options or {}
     local credentials = options.credentials or self.current_extension_credentials
+    local updatable_pkg_names, updatable_display_names = collectUpdatableExtensions(self.current_extensions_all)
+    local can_update_all = #updatable_pkg_names >= 2
+    local function confirmUpdateAll()
+        local SuwayomiUI = getUI()
+        return SuwayomiUI.showConfirm({
+            text = I18n.count(#updatable_pkg_names, "Update 1 extension?", "Update %1 extensions?"),
+            ok_text = I18n.t("Update all"),
+            cancel_text = I18n.t("Cancel"),
+            ok_callback = function()
+                self:startExtensionWorker(credentials, {
+                    action = "update_all",
+                    pkg_names = updatable_pkg_names,
+                    display_names = updatable_display_names,
+                }, {
+                    loading_message = I18n.count(
+                        #updatable_pkg_names,
+                        "Updating 1 extension...",
+                        "Updating %1 extensions..."
+                    ),
+                })
+            end,
+        })
+    end
+
     local query = activeSearchQuery(self)
     local summary = self:getExtensionLanguageFilterSummary()
     local actions = {
@@ -515,6 +641,12 @@ buildExtensionMenuOptions = function(self, target_menu, options, get_menu)
         table.insert(actions, {
             id = "clear_extension_search",
             text = I18n.cf("extension action", "Clear search: %1", query),
+        })
+    end
+    if can_update_all then
+        table.insert(actions, {
+            id = "update_all_extensions",
+            text = I18n.f("Update all (%1)", #updatable_pkg_names),
         })
     end
     table.insert(actions, { id = "refresh_extensions", text = I18n.t("Refresh extension list") })
@@ -533,6 +665,8 @@ buildExtensionMenuOptions = function(self, target_menu, options, get_menu)
                     return showSearchPrompt(self)
                 elseif action and action.id == "clear_extension_search" then
                     return applySearch(self, "")
+                elseif action and action.id == "update_all_extensions" then
+                    return confirmUpdateAll()
                 elseif action and action.id == "refresh_extensions" then
                     return self:startExtensionWorker(credentials, {
                         action = "fetch",
@@ -547,6 +681,10 @@ buildExtensionMenuOptions = function(self, target_menu, options, get_menu)
                 end
             end,
         }) or {}
+    end
+    if can_update_all then
+        menu_options.on_update_all = confirmUpdateAll
+        menu_options.update_all_count = #updatable_pkg_names
     end
     menu_options.close_callback = function()
         local expected = target_menu or (get_menu and get_menu())

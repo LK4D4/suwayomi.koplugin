@@ -368,6 +368,43 @@ describe("suwayomi/ui/browse", function()
         assert.are.equal('Search: "dex" · Languages: All', menu.updated_options.subtitle)
     end)
 
+    it("forwards Update all callbacks and counts through show and update extension menus", function()
+        local browse = require("suwayomi/ui/browse")
+        local triggers = 0
+
+        browse.showExtensionsMenu({
+            { pkg_name = "pkg.a", name = "Alpha", is_installed = true, has_update = true },
+            { pkg_name = "pkg.b", name = "Beta", is_installed = true, has_update = true },
+        }, function() end, {
+            on_update_all = function()
+                triggers = triggers + 1
+            end,
+            update_all_count = 2,
+        })
+
+        assert.are.equal("tx:Updates (2)", shown_dialog.item_table[1].text)
+        assert.are.equal("tx:Update all (2)", shown_dialog.item_table[2].text)
+        assert.is_true(shown_dialog.item_table[2].is_update_all_row)
+        shown_dialog.item_table[2].callback()
+        assert.are.equal(1, triggers)
+
+        local menu = shown_dialog
+        browse.updateExtensionsMenu(menu, {
+            { pkg_name = "pkg.a", name = "Alpha", is_installed = true, has_update = true },
+        }, function() end, {
+            on_update_all = function()
+                triggers = triggers + 10
+            end,
+            update_all_count = 3,
+        })
+
+        assert.are.equal("tx:Updates (1)", menu.item_table[1].text)
+        assert.are.equal("tx:Update all (3)", menu.item_table[2].text)
+        assert.is_true(menu.item_table[2].is_update_all_row)
+        menu.item_table[2].callback()
+        assert.are.equal(11, triggers)
+    end)
+
     it("shows extension actions including Details through the shared action dialog", function()
         local browse = require("suwayomi/ui/browse")
         local selected = {}
