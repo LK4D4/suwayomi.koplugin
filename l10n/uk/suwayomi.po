@@ -134,6 +134,9 @@ msgstr ""
 "ліміті зберігання, але файл, завантажений пізніше, не видаляється через те "
 "попереднє завершення."
 
+msgid "APK"
+msgstr ""
+
 #, fuzzy
 msgid "About Library"
 msgstr "Бібліотека"
@@ -778,6 +781,11 @@ msgstr "За спаданням"
 msgid "Details"
 msgstr "Подробиці"
 
+#, fuzzy
+msgctxt "extension action"
+msgid "Details"
+msgstr "Подробиці"
+
 msgid "Don't ask again"
 msgstr "Більше не питати"
 
@@ -926,6 +934,10 @@ msgstr "Виключити"
 
 msgctxt "extension title"
 msgid "Extension"
+msgstr "Розширення"
+
+#, fuzzy
+msgid "Extension details"
 msgstr "Розширення"
 
 msgid "Extension install succeeded, but extension list refresh failed: %1"
@@ -1082,6 +1094,9 @@ msgstr ""
 "прочитаним у плагіні. Відкриті розділи не видаляються. «Вимкнено» вимикає "
 "лише це налаштування."
 
+msgid "Language"
+msgstr ""
+
 msgctxt "source mode"
 msgid "Latest"
 msgstr "Новинки"
@@ -1227,6 +1242,12 @@ msgstr ""
 "його після прийняття запиту; невдалі запити й автоматичні завантаження цього "
 "не роблять."
 
+msgid "NSFW"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
 msgid "Never ask"
 msgstr "Ніколи не питати"
 
@@ -1242,6 +1263,9 @@ msgstr "Наступна сторінка"
 
 msgid "Next retry: %1"
 msgstr "Наступна спроба: %1"
+
+msgid "No"
+msgstr ""
 
 msgid "No actions available"
 msgstr "Немає доступних дій"
@@ -1393,6 +1417,9 @@ msgstr "Відкрити наступний непрочитаний"
 msgid "Overwrite saved filter \"%1\"?"
 msgstr "Перезаписати збережений фільтр \"%1\"?"
 
+msgid "Package"
+msgstr ""
+
 msgid "Parallel chapter downloads"
 msgstr "Паралельні завантаження розділів"
 
@@ -1495,6 +1522,9 @@ msgstr "Вилучення з бібліотеки..."
 
 msgid "Reopen the chapter list and try again."
 msgstr "Знову відкрийте список розділів і повторіть спробу."
+
+msgid "Repository"
+msgstr ""
 
 msgid "Reset filters"
 msgstr "Скинути фільтри"
@@ -1866,6 +1896,10 @@ msgctxt "extension action"
 msgid "Uninstall"
 msgstr "Видалити"
 
+#, fuzzy
+msgid "Uninstall \"%1\"?"
+msgstr "Видалити"
+
 msgid "Uninstalling extension..."
 msgstr "Видалення розширення..."
 
@@ -1924,6 +1958,10 @@ msgstr "Перевірка завантаження"
 msgid "Verifying next chapter…"
 msgstr ""
 
+#, fuzzy
+msgid "Version"
+msgstr "Розширення"
+
 msgid "View"
 msgstr ""
 
@@ -1948,6 +1986,10 @@ msgstr ""
 "Якщо автозавантаження налаштовано на 5 і 2 з перших 5 непрочитаних розділів "
 "уже завантажено, додаються лише 3. Дія «Завантажити наступні 5» може додати "
 "ще 5."
+
+#, fuzzy
+msgid "Yes"
+msgstr "так"
 
 msgid "You can continue."
 msgstr "Можна продовжувати."

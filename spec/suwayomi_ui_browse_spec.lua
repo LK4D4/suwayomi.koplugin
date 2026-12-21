@@ -22,6 +22,7 @@ describe("suwayomi/ui/browse", function()
         package.loaded["ui/widget/buttondialog"] = nil
         package.loaded["ui/widget/confirmbox"] = nil
         package.loaded["ui/widget/multiinputdialog"] = nil
+        package.loaded["ui/widget/textviewer"] = nil
         package.loaded["ui/uimanager"] = nil
         package.loaded["suwayomi/ui/directory"] = nil
         package.loaded["suwayomi/ui/downloads"] = nil
@@ -104,6 +105,19 @@ describe("suwayomi/ui/browse", function()
             }
         end
 
+        package.preload["ui/widget/textviewer"] = function()
+            return {
+                new = function(_, options)
+                    options.renderer = "textviewer"
+                    options.onClose = function(self)
+                        closed_dialog = self
+                        table.insert(events, "close")
+                    end
+                    return options
+                end,
+            }
+        end
+
         package.preload["ui/uimanager"] = function()
             return {
                 show = function(_, widget)
@@ -158,6 +172,7 @@ describe("suwayomi/ui/browse", function()
         package.preload["ui/widget/buttondialog"] = nil
         package.preload["ui/widget/confirmbox"] = nil
         package.preload["ui/widget/multiinputdialog"] = nil
+        package.preload["ui/widget/textviewer"] = nil
         package.preload["ui/uimanager"] = nil
         package.preload["suwayomi/ui/list_menu"] = nil
         package.preload["suwayomi/ui/directory"] = nil
@@ -338,7 +353,7 @@ describe("suwayomi/ui/browse", function()
         assert.are.equal("tx:Available (0)", menu.item_table[3].text)
     end)
 
-    it("shows extension actions through the shared action dialog", function()
+    it("shows extension actions including Details through the shared action dialog", function()
         local browse = require("suwayomi/ui/browse")
         local selected = {}
         local closed = false
@@ -367,7 +382,10 @@ describe("suwayomi/ui/browse", function()
         assert.is_true(closed)
         assert.are.equal("ctx:extension action:Install", shown_dialog.buttons[1][1].text)
         assert.are.equal("install", shown_dialog.buttons[1][1].id)
+        assert.are.equal("ctx:extension action:Details", shown_dialog.buttons[2][1].text)
+        assert.are.equal("details", shown_dialog.buttons[2][1].id)
         shown_dialog.buttons[1][1].callback()
+        shown_dialog.buttons[2][1].callback()
 
         browse.showExtensionActionMenu({
             pkg_name = "pkg.comick",
@@ -380,12 +398,15 @@ describe("suwayomi/ui/browse", function()
         assert.is_true(shown_dialog.is_button_dialog)
         assert.are.equal("ctx:extension action:Update", shown_dialog.buttons[1][1].text)
         assert.are.equal("update", shown_dialog.buttons[1][1].id)
+        assert.are.equal("ctx:extension action:Details", shown_dialog.buttons[2][1].text)
+        assert.are.equal("details", shown_dialog.buttons[2][1].id)
         shown_dialog.buttons[1][1].callback()
-        assert.are.same({}, shown_dialog.buttons[2])
-        assert.are.equal("ctx:extension action:Uninstall", shown_dialog.buttons[3][1].text)
-        assert.are.equal("uninstall", shown_dialog.buttons[3][1].id)
-        assert.is_true(shown_dialog.buttons[3][1].destructive)
-        shown_dialog.buttons[3][1].callback()
+        shown_dialog.buttons[2][1].callback()
+        assert.are.same({}, shown_dialog.buttons[3])
+        assert.are.equal("ctx:extension action:Uninstall", shown_dialog.buttons[4][1].text)
+        assert.are.equal("uninstall", shown_dialog.buttons[4][1].id)
+        assert.is_true(shown_dialog.buttons[4][1].destructive)
+        shown_dialog.buttons[4][1].callback()
 
         browse.showExtensionActionMenu({
             pkg_name = "pkg.installed",
@@ -396,10 +417,31 @@ describe("suwayomi/ui/browse", function()
             table.insert(actions, action)
         end)
         assert.is_true(shown_dialog.is_button_dialog)
-        assert.are.equal("ctx:extension action:Uninstall", shown_dialog.buttons[1][1].text)
-        assert.are.equal("uninstall", shown_dialog.buttons[1][1].id)
-        assert.is_true(shown_dialog.buttons[1][1].destructive)
+        assert.are.equal("ctx:extension action:Details", shown_dialog.buttons[1][1].text)
+        assert.are.equal("details", shown_dialog.buttons[1][1].id)
+        assert.are.same({}, shown_dialog.buttons[2])
+        assert.are.equal("ctx:extension action:Uninstall", shown_dialog.buttons[3][1].text)
+        assert.are.equal("uninstall", shown_dialog.buttons[3][1].id)
+        assert.is_true(shown_dialog.buttons[3][1].destructive)
         shown_dialog.buttons[1][1].callback()
+        shown_dialog.buttons[3][1].callback()
+
+        browse.showExtensionActionMenu({
+            pkg_name = "pkg.obsolete",
+            name = "Obsolete Source",
+            is_installed = true,
+            is_obsolete = true,
+        }, function(action)
+            table.insert(actions, action)
+        end)
+        assert.is_true(shown_dialog.is_button_dialog)
+        assert.are.equal("ctx:extension action:Details", shown_dialog.buttons[1][1].text)
+        assert.are.equal("details", shown_dialog.buttons[1][1].id)
+        assert.are.same({}, shown_dialog.buttons[2])
+        assert.are.equal("ctx:extension action:Uninstall", shown_dialog.buttons[3][1].text)
+        assert.are.equal("uninstall", shown_dialog.buttons[3][1].id)
+        shown_dialog.buttons[1][1].callback()
+        shown_dialog.buttons[3][1].callback()
 
         browse.showExtensionActionMenu(nil, function(action)
             table.insert(actions, action)
@@ -408,8 +450,99 @@ describe("suwayomi/ui/browse", function()
         assert.are.equal("tx:No actions available", shown_dialog.buttons[1][1].text)
         shown_dialog.buttons[1][1].callback()
 
-        assert.are.same({ "install", "update", "uninstall", "uninstall" }, actions)
-        assert.are.same({ "install" }, selected)
+        assert.are.same({
+            "install",
+            "details",
+            "update",
+            "details",
+            "uninstall",
+            "details",
+            "uninstall",
+            "details",
+            "uninstall",
+        }, actions)
+        assert.are.same({ "install", "details" }, selected)
+    end)
+
+    it("shows extension details in a text viewer and omits empty optional fields", function()
+        local browse = require("suwayomi/ui/browse")
+
+        local complete_viewer = browse.showExtensionDetails({
+            pkg_name = "pkg.mangadex",
+            name = "MangaDex",
+            lang = "en",
+            version_name = "1.4.2",
+            version_code = 142,
+            is_nsfw = true,
+            is_installed = true,
+            has_update = true,
+            is_obsolete = false,
+            apk_name = "tachiyomi-en.mangadex-v1.4.2.apk",
+            repo = "https://repo.example/index.min.json",
+        })
+
+        assert.are.equal(complete_viewer, shown_dialog)
+        assert.are.equal("textviewer", complete_viewer.renderer)
+        assert.are.equal("tx:Extension details", complete_viewer.title)
+        assert.are.equal(table.concat({
+            "tx:Name: MangaDex",
+            "tx:Language: English",
+            "tx:Status: tx:Update available",
+            "tx:Version: 1.4.2 (142)",
+            "tx:NSFW: tx:Yes",
+            "tx:Package: pkg.mangadex",
+            "tx:APK: tachiyomi-en.mangadex-v1.4.2.apk",
+            "tx:Repository: https://repo.example/index.min.json",
+        }, "\n"), complete_viewer.text)
+        assert.are.equal("close", complete_viewer.buttons_table[1][1].id)
+        assert.are.equal("tx:Close", complete_viewer.buttons_table[1][1].text)
+        complete_viewer.buttons_table[1][1].callback()
+        assert.are.equal(complete_viewer, closed_dialog)
+
+        local minimal_viewer = browse.showExtensionDetails({
+            pkg_name = "pkg.minimal",
+            name = "Minimal",
+            lang = "",
+            version_name = "1.0.0",
+            version_code = nil,
+            is_nsfw = false,
+            is_installed = true,
+            is_obsolete = true,
+            apk_name = "",
+            repo = nil,
+        })
+
+        assert.are.equal(table.concat({
+            "tx:Name: Minimal",
+            "tx:Status: tx:Obsolete",
+            "tx:Version: 1.0.0",
+            "tx:NSFW: tx:No",
+            "tx:Package: pkg.minimal",
+        }, "\n"), minimal_viewer.text)
+
+        local code_only_viewer = browse.showExtensionDetails({
+            name = "CodeOnly",
+            version_code = 42,
+            is_installed = false,
+        })
+        assert.are.equal(table.concat({
+            "tx:Name: CodeOnly",
+            "tx:Status: tx:Not installed",
+            "tx:Version: 42",
+            "tx:NSFW: tx:No",
+        }, "\n"), code_only_viewer.text)
+
+        local no_version_viewer = browse.showExtensionDetails({
+            pkg_name = "pkg.installed",
+            name = "InstalledExt",
+            is_installed = true,
+        })
+        assert.are.equal(table.concat({
+            "tx:Name: InstalledExt",
+            "tx:Status: tx:Installed",
+            "tx:NSFW: tx:No",
+            "tx:Package: pkg.installed",
+        }, "\n"), no_version_viewer.text)
     end)
 
     it("shows a source mode action dialog with source filters and hides latest when unsupported", function()
@@ -1035,22 +1168,32 @@ describe("suwayomi/ui/browse", function()
         end)
         assert.are.equal("tx:Search extensions", shown_dialog.title)
         assert.are.equal("akuma", shown_dialog.fields[1].text)
+        assert.is_nil(shown_dialog.close_callback)
         shown_dialog.getFields = function()
             return { "buon dua" }
         end
         shown_dialog.buttons[1][2].callback()
         assert.are.equal("buon dua", extension_query)
 
+        local cancel_calls = 0
         browse.showExtensionSearchPrompt("buon", function(query)
+            cancel_calls = cancel_calls + 1
             extension_query = query
         end)
+        closed_dialog = nil
         shown_dialog.buttons[1][1].callback()
-        assert.are.equal("", extension_query)
+        assert.are.equal(shown_dialog, closed_dialog)
+        assert.are.equal(0, cancel_calls)
+        assert.are.equal("buon dua", extension_query)
 
         browse.showExtensionSearchPrompt("akuma", function(query)
             extension_query = query
         end)
-        shown_dialog.close_callback()
+        assert.is_nil(shown_dialog.close_callback)
+        shown_dialog.getFields = function()
+            return { "" }
+        end
+        shown_dialog.buttons[1][2].callback()
         assert.are.equal("", extension_query)
     end)
 

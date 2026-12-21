@@ -279,6 +279,7 @@ function Methods:pollExtensionWorker()
 end
 
 function Methods:showExtensions()
+    self.current_extension_search_query = nil
     local credentials = SuwayomiSettings:load()
     if credentials.server_url == "" then
         self:showMessage(I18n.t("Set up your Suwayomi server login first."))
@@ -310,15 +311,37 @@ end
 
 function Methods:showExtensionActions(extension)
     local SuwayomiUI = getUI()
+    local extension_name = extension and (extension.name or extension.pkg_name or extension.apk_name)
+        or I18n.c("extension title", "Extension")
     return SuwayomiUI.showExtensionActionMenu(extension, function(action)
-        return self:startExtensionWorker(self.current_extension_credentials, {
+        if action == "details" then
+            return SuwayomiUI.showExtensionDetails(extension)
+        end
+        local credentials = self.current_extension_credentials
+        local pkg_name = extension and extension.pkg_name
+        if action == "uninstall" then
+            return SuwayomiUI.showConfirm({
+                text = I18n.f('Uninstall "%1"?', extension_name),
+                ok_text = I18n.c("extension action", "Uninstall"),
+                cancel_text = I18n.t("Cancel"),
+                ok_callback = function()
+                    return self:startExtensionWorker(credentials, {
+                        action = "uninstall",
+                        pkg_name = pkg_name,
+                    }, {
+                        loading_message = extensionActionMessage("uninstall"),
+                    })
+                end,
+            })
+        end
+        return self:startExtensionWorker(credentials, {
             action = action,
-            pkg_name = extension and extension.pkg_name,
+            pkg_name = pkg_name,
         }, {
             loading_message = extensionActionMessage(action),
         })
     end, self.getTitleBarMenuOptions and self:getTitleBarMenuOptions({
-        title = extension and extension.name or I18n.c("extension title", "Extension"),
+        title = extension_name,
         actions = {},
     }) or {})
 end
@@ -415,6 +438,7 @@ function Methods:showFetchedExtensions(result, options)
         menu_options.close_callback = function()
             if self.current_extensions_menu == (target_menu or menu) then
                 self.current_extensions_menu = nil
+                self.current_extension_search_query = nil
             end
         end
         menu_options.thumbnail_credentials = options.credentials

@@ -49,6 +49,7 @@ SuwayomiUI.updateGlobalSearchResultsMenu = BrowseUI.updateGlobalSearchResultsMen
 SuwayomiUI.showExtensionsMenu = BrowseUI.showExtensionsMenu
 SuwayomiUI.updateExtensionsMenu = BrowseUI.updateExtensionsMenu
 SuwayomiUI.showExtensionActionMenu = BrowseUI.showExtensionActionMenu
+SuwayomiUI.showExtensionDetails = BrowseUI.showExtensionDetails
 SuwayomiUI.showMangaMenu = BrowseUI.showMangaMenu
 SuwayomiUI.updateMangaMenu = BrowseUI.updateMangaMenu
 SuwayomiUI.showLibraryCategoryMenu = BrowseUI.showLibraryCategoryMenu

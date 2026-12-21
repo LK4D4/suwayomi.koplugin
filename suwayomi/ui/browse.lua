@@ -3,7 +3,7 @@
 -- Responsibility: build source, search, browse manga, and library category menus
 -- while preserving controller-owned callbacks.
 -- Owned state: none; menu refresh helpers mutate existing KOReader menu widgets.
--- Dependencies: KOReader Menu/MultiInputDialog, plugin i18n facade, and shared
+-- Dependencies: KOReader Menu/MultiInputDialog/TextViewer, plugin i18n facade, and shared
 -- menu utils.
 -- External data: source and manga rows come from API/cache layers and are only
 -- formatted for display here.
@@ -97,6 +97,81 @@ function BrowseUI.updateExtensionsMenu(menu, extensions, onSelectCallback, optio
     })
 end
 
+local function cleanDetailValue(value)
+    if value == nil then
+        return nil
+    end
+    local text = tostring(value):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then
+        return nil
+    end
+    return text
+end
+
+local function formatExtensionStatus(extension)
+    if extension.has_update == true then
+        return I18n.t("Update available")
+    elseif extension.is_installed ~= true then
+        return I18n.t("Not installed")
+    elseif extension.is_obsolete == true then
+        return I18n.t("Obsolete")
+    end
+    return I18n.t("Installed")
+end
+
+function BrowseUI.showExtensionDetails(extension, options)
+    options = options or {}
+    local TextViewer = require("ui/widget/textviewer")
+    local UIManager = require("ui/uimanager")
+    local SourceLanguages = require("suwayomi/source_languages")
+    extension = type(extension) == "table" and extension or {}
+
+    local lines = {}
+    local function appendField(label, value)
+        value = cleanDetailValue(value)
+        if value then
+            table.insert(lines, label .. ": " .. value)
+        end
+    end
+
+    appendField(I18n.t("Name"), ListRows.getExtensionTitle(extension))
+    local lang = cleanDetailValue(extension.lang)
+    if lang then
+        appendField(I18n.t("Language"), SourceLanguages.formatLabel(lang))
+    end
+    appendField(I18n.t("Status"), formatExtensionStatus(extension))
+    local version_name = cleanDetailValue(extension.version_name)
+    local version_code = cleanDetailValue(extension.version_code)
+    if version_name and version_code then
+        appendField(I18n.t("Version"), version_name .. " (" .. version_code .. ")")
+    elseif version_name or version_code then
+        appendField(I18n.t("Version"), version_name or version_code)
+    end
+    appendField(I18n.t("NSFW"), extension.is_nsfw == true and I18n.t("Yes") or I18n.t("No"))
+    appendField(I18n.t("Package"), extension.pkg_name)
+    appendField(I18n.t("APK"), extension.apk_name)
+    appendField(I18n.t("Repository"), extension.repo)
+
+    local viewer
+    viewer = TextViewer:new{
+        title = options.title or I18n.t("Extension details"),
+        text = table.concat(lines, "\n"),
+        buttons_table = {
+            {
+                {
+                    id = "close",
+                    text = I18n.t("Close"),
+                    callback = function()
+                        viewer:onClose()
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(viewer)
+    return viewer
+end
+
 function BrowseUI.showExtensionActionMenu(extension, onSelectCallback, options)
     options = options or {}
     local actions = {}
@@ -109,13 +184,16 @@ function BrowseUI.showExtensionActionMenu(extension, onSelectCallback, options)
         })
     end
 
-    if type(extension) == "table" and extension.is_installed ~= true then
-        addAction("install", I18n.c("extension action", "Install"))
-    elseif type(extension) == "table" and extension.has_update == true then
-        addAction("update", I18n.c("extension action", "Update"))
-    end
-    if type(extension) == "table" and extension.is_installed == true then
-        addAction("uninstall", I18n.c("extension action", "Uninstall"), true)
+    if type(extension) == "table" then
+        if extension.is_installed ~= true then
+            addAction("install", I18n.c("extension action", "Install"))
+        elseif extension.has_update == true then
+            addAction("update", I18n.c("extension action", "Update"))
+        end
+        addAction("details", I18n.c("extension action", "Details"))
+        if extension.is_installed == true then
+            addAction("uninstall", I18n.c("extension action", "Uninstall"), true)
+        end
     end
 
     if #actions == 0 then
@@ -913,17 +991,6 @@ end
 function BrowseUI.showExtensionSearchPrompt(currentQuery, onSearchCallback)
     local UIManager = require("ui/uimanager")
     local dialog
-    local handled = false
-    local function finish(query)
-        if handled then
-            return
-        end
-        handled = true
-        UIManager:close(dialog)
-        if onSearchCallback then
-            onSearchCallback(query or "")
-        end
-    end
     dialog = MultiInputDialog:new{
         title = I18n.t("Search extensions"),
         fields = {
@@ -938,7 +1005,7 @@ function BrowseUI.showExtensionSearchPrompt(currentQuery, onSearchCallback)
                     text = I18n.t("Cancel"),
                     id = "close",
                     callback = function()
-                        finish("")
+                        UIManager:close(dialog)
                     end,
                 },
                 {
@@ -946,17 +1013,14 @@ function BrowseUI.showExtensionSearchPrompt(currentQuery, onSearchCallback)
                     is_enter_default = true,
                     callback = function()
                         local fields = dialog:getFields()
-                        finish(fields[1] or "")
+                        UIManager:close(dialog)
+                        if onSearchCallback then
+                            onSearchCallback(fields[1] or "")
+                        end
                     end,
                 },
             },
         },
-        close_callback = function()
-            if not handled and onSearchCallback then
-                handled = true
-                onSearchCallback("")
-            end
-        end,
     }
     UIManager:show(dialog)
     dialog:onShowKeyboard()

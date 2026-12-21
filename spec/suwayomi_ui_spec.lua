@@ -679,6 +679,7 @@ describe("suwayomi/ui", function()
         assert.is_function(ui.showExtensionsMenu)
         assert.is_function(ui.updateExtensionsMenu)
         assert.is_function(ui.showExtensionActionMenu)
+        assert.is_function(ui.showExtensionDetails)
     end)
 
     it("preserves facade access to downloads menus", function()

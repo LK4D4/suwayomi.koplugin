@@ -129,6 +129,9 @@ msgstr ""
 "хранения, но файл, скачанный позже, не удаляется из-за той предыдущей "
 "отметки о завершении."
 
+msgid "APK"
+msgstr ""
+
 #, fuzzy
 msgid "About Library"
 msgstr "Библиотека"
@@ -767,6 +770,11 @@ msgstr "По убыванию"
 msgid "Details"
 msgstr "Сведения"
 
+#, fuzzy
+msgctxt "extension action"
+msgid "Details"
+msgstr "Сведения"
+
 msgid "Don't ask again"
 msgstr "Больше не спрашивать"
 
@@ -915,6 +923,10 @@ msgstr "Исключить"
 
 msgctxt "extension title"
 msgid "Extension"
+msgstr "Расширение"
+
+#, fuzzy
+msgid "Extension details"
 msgstr "Расширение"
 
 msgid "Extension install succeeded, but extension list refresh failed: %1"
@@ -1070,6 +1082,9 @@ msgstr ""
 "завершённой и вы закрыли её или вручную отметили её прочитанной в плагине. "
 "Открытые главы не удаляются. «Выкл.» отключает только эту настройку."
 
+msgid "Language"
+msgstr ""
+
 msgctxt "source mode"
 msgid "Latest"
 msgstr "Последние"
@@ -1214,6 +1229,12 @@ msgstr ""
 "Новый запрос «Скачать» или «Повторить» тоже отменяет его, если запрос "
 "принят; неудачные запросы и автозагрузка этого не делают."
 
+msgid "NSFW"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
 msgid "Never ask"
 msgstr "Никогда не спрашивать"
 
@@ -1229,6 +1250,9 @@ msgstr "Следующая страница"
 
 msgid "Next retry: %1"
 msgstr "Следующая попытка: %1"
+
+msgid "No"
+msgstr ""
 
 msgid "No actions available"
 msgstr "Нет доступных действий"
@@ -1379,6 +1403,9 @@ msgstr "Открыть следующую непрочитанную"
 msgid "Overwrite saved filter \"%1\"?"
 msgstr "Перезаписать сохранённый фильтр \"%1\"?"
 
+msgid "Package"
+msgstr ""
+
 msgid "Parallel chapter downloads"
 msgstr "Параллельные загрузки глав"
 
@@ -1481,6 +1508,9 @@ msgstr "Удаление из библиотеки..."
 
 msgid "Reopen the chapter list and try again."
 msgstr "Снова откройте список глав и повторите попытку."
+
+msgid "Repository"
+msgstr ""
 
 msgid "Reset filters"
 msgstr "Сбросить фильтры"
@@ -1854,6 +1884,10 @@ msgctxt "extension action"
 msgid "Uninstall"
 msgstr "Удалить"
 
+#, fuzzy
+msgid "Uninstall \"%1\"?"
+msgstr "Удалить"
+
 msgid "Uninstalling extension..."
 msgstr "Удаление расширения..."
 
@@ -1912,6 +1946,10 @@ msgstr "Проверка загрузки"
 msgid "Verifying next chapter…"
 msgstr ""
 
+#, fuzzy
+msgid "Version"
+msgstr "Расширение"
+
 msgid "View"
 msgstr ""
 
@@ -1935,6 +1973,10 @@ msgid ""
 msgstr ""
 "Если автозагрузка настроена на 5 глав и 2 из первых 5 непрочитанных глав уже "
 "скачаны, добавятся только 3. «Скачать следующие 5» может добавить ещё 5."
+
+#, fuzzy
+msgid "Yes"
+msgstr "да"
 
 msgid "You can continue."
 msgstr "Можно продолжить."
