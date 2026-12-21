@@ -106,6 +106,8 @@ describe("suwayomi/api facade", function()
             "_buildUpdateChaptersReadMutation",
             "_buildMarkChapterReadMutation",
             "_buildMarkChapterUnreadMutation",
+            "_buildExtensionsQuery",
+            "_buildLegacyExtensionsQuery",
             "_buildFetchExtensionsMutation",
             "_buildLegacyFetchExtensionsMutation",
             "_buildUpdateExtensionMutation",
@@ -115,6 +117,8 @@ describe("suwayomi/api facade", function()
             "_buildSetSourceSavedSearchesMutation",
             "parseSourcesResponse",
             "parseExtensionsResponse",
+            "parseStoredExtensionsResponse",
+            "isExtensionsQueryFieldError",
             "parseUpdateExtensionResponse",
             "parseSourceFiltersResponse",
             "isSourceFiltersFieldError",
@@ -349,6 +353,49 @@ describe("suwayomi/api facade", function()
         assert.truthy(update_request.bodies[1]:match("repo"))
         assert.is_nil(update_request.bodies[2]:match("repo"))
         assert.truthy(update_request.bodies[2]:match("\"install\":true"))
+    end)
+
+    it("queries stored extensions with legacy retry and flags extensions query schema errors", function()
+        local happy_request = install_graphql_stub([[{"data":{"extensions":{"nodes":[{"pkgName":"pkg.mangadex","name":"MangaDex","lang":"all","versionName":"1.4.0","versionCode":140,"isNsfw":false,"isInstalled":true,"hasUpdate":false,"isObsolete":false,"iconUrl":"/icons/md.png","apkName":"mangadex.apk","repo":"https://repo.example"}]}}}]])
+        local queried = api.queryExtensions(valid_credentials())
+        assert.is_true(queried.ok)
+        assert.are.equal("pkg.mangadex", queried.extensions[1].pkg_name)
+        assert.truthy(happy_request.bodies[1]:match("GET_EXTENSIONS"))
+        assert.is_nil(happy_request.bodies[1]:match("fetchExtensions"))
+
+        local legacy_request = install_graphql_sequence_stub({
+            {
+                body = [[{"errors":[{"message":"Cannot query field \"apkName\" on type \"Extension\""}]}]],
+            },
+            {
+                body = [[{"data":{"extensions":{"nodes":[{"pkgName":"pkg.mangadex","name":"MangaDex","lang":"all","versionName":"1.4.0","versionCode":140,"isNsfw":false,"isInstalled":true,"hasUpdate":false,"isObsolete":false}]}}}]],
+            },
+        })
+        local legacy = api.queryExtensions(valid_credentials())
+        assert.is_true(legacy.ok)
+        assert.are.equal("pkg.mangadex", legacy.extensions[1].pkg_name)
+        assert.are.equal(2, legacy_request.count)
+        assert.truthy(legacy_request.bodies[1]:match("apkName"))
+        assert.is_nil(legacy_request.bodies[2]:match("apkName"))
+        assert.is_nil(legacy_request.bodies[2]:match("iconUrl"))
+        assert.is_nil(legacy_request.bodies[2]:match("repo"))
+
+        for _, code in ipairs({ 200, 400 }) do
+            install_graphql_sequence_stub({
+                {
+                    code = code,
+                    body = [[{"errors":[{"message":"Cannot query field \"extensions\" on type \"Query\""}]}]],
+                },
+            })
+            local schema_failed = api.queryExtensions(valid_credentials())
+            assert.is_false(schema_failed.ok)
+            assert.is_true(schema_failed.schema_error)
+        end
+
+        install_graphql_stub("{")
+        local malformed = api.queryExtensions(valid_credentials())
+        assert.is_false(malformed.ok)
+        assert.is_nil(malformed.schema_error)
     end)
 
     it("fetches source filters through the facade", function()

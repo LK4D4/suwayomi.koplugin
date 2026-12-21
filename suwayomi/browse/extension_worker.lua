@@ -1,6 +1,6 @@
 -- Boundary: Browse extension management worker process.
 --
--- Responsibility: fetch/install/update/uninstall extensions in a subprocess-friendly
+-- Responsibility: load/fetch/install/update/uninstall extensions in a subprocess-friendly
 -- module and write compact JSON results for Browse controller polling.
 -- Owned state: none.
 -- Dependencies: Suwayomi API facade and shared subprocess result-file helpers.
@@ -75,6 +75,47 @@ local function fetchSourcesAfterAction(credentials, action, before_count)
     return sources
 end
 
+local function isExtensionsSchemaError(result)
+    if type(result) ~= "table" then
+        return false
+    end
+    if result.schema_error == true then
+        return true
+    end
+    local message = tostring(result.error or "")
+    local mentions_extensions = message:match("%f[%w_]extensions%f[^%w_]") ~= nil
+    local mentions_optional_field = message:match("iconUrl")
+        or message:match("apkName")
+        or message:match("repo")
+    local looks_like_schema_error = message:match("Cannot query field")
+        or message:match("Unknown field")
+        or message:match("FieldUndefined")
+    return mentions_extensions and not mentions_optional_field and looks_like_schema_error ~= nil
+end
+
+local function loadExtensions(credentials, fallback_on_empty)
+    local queried = SuwayomiAPI.queryExtensions(credentials) or {
+        ok = false,
+        error = "Could not load Suwayomi extensions.",
+    }
+    if isExtensionsSchemaError(queried) then
+        return SuwayomiAPI.fetchExtensions(credentials) or {
+            ok = false,
+            error = "Could not fetch Suwayomi extensions.",
+        }
+    end
+    if fallback_on_empty
+        and queried.ok == true
+        and (type(queried.extensions) ~= "table" or #queried.extensions == 0)
+    then
+        return SuwayomiAPI.fetchExtensions(credentials) or {
+            ok = false,
+            error = "Could not fetch Suwayomi extensions.",
+        }
+    end
+    return queried
+end
+
 local function fallbackExtensionList(extensions_result, updated_extension)
     if extensions_result and extensions_result.ok == true then
         return extensions_result.extensions
@@ -116,6 +157,12 @@ function ExtensionWorker:run(credentials, request, result_path)
             ok = false,
             error = "Missing Suwayomi server URL.",
         }
+    elseif request.action == "load" then
+        result = runSafely(request.action, function()
+            local loaded = loadExtensions(credentials, true)
+            loaded.action = request.action
+            return loaded
+        end)
     elseif request.action == "fetch" then
         result = runSafely(request.action, function()
             local fetched = SuwayomiAPI.fetchExtensions(credentials) or {
@@ -136,7 +183,7 @@ function ExtensionWorker:run(credentials, request, result_path)
                 error = "Could not update Suwayomi extension.",
             }
             if updated.ok then
-                local extensions = SuwayomiAPI.fetchExtensions(credentials) or {}
+                local extensions = loadExtensions(credentials, false)
                 local sources = fetchSourcesAfterAction(credentials, request.action, sourceCount(previous_sources))
                 local extensions_ok = extensions.ok == true
                 local sources_ok = sources.ok == true

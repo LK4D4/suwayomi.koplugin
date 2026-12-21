@@ -1,6 +1,6 @@
 -- Boundary: Browse extension management flow.
 --
--- Responsibility: render extension menus and coordinate extension fetch/install/update/uninstall
+-- Responsibility: render extension menus and coordinate extension load/fetch/install/update/uninstall
 -- worker results without blocking KOReader UI callbacks on network work.
 -- Owned state: plugin-bound current extension menu/action and active worker.
 -- Dependencies: KOReader UI helpers, plugin i18n facade, Suwayomi settings,
@@ -153,6 +153,20 @@ local function showRefreshWarnings(self, result)
     end
 end
 
+local function closeExtensionLoading(owner, active)
+    local loading_message = active and active.loading_message
+    if not loading_message then
+        return
+    end
+    active.loading_message = nil
+    loading_message.dismiss_callback = nil
+    owner:closeLoadingMessage(loading_message)
+end
+
+local function isReadOnlyExtensionAction(action)
+    return action == "load" or action == "fetch"
+end
+
 function Methods:getExtensionWorkerResultPath()
     return SubprocessJob.buildResultPath("extensions")
 end
@@ -177,10 +191,21 @@ function Methods:startExtensionWorker(credentials, request, options)
         request = request,
         options = options,
         result_path = result_path,
-        loading_message = not options.silent
-            and self:showLoadingMessage(options.loading_message or I18n.t("Loading extensions..."))
-            or nil,
     }
+    if not options.silent then
+        local dismiss_callback
+        if isReadOnlyExtensionAction(request.action) then
+            dismiss_callback = function()
+                if self.extension_worker_active == active then
+                    self:cancelExtensionWorker()
+                end
+            end
+        end
+        active.loading_message = self:showLoadingMessage(
+            options.loading_message or I18n.t("Loading extensions..."),
+            dismiss_callback
+        )
+    end
 
     active = SubprocessJob.start({
         active = active,
@@ -198,13 +223,22 @@ function Methods:startExtensionWorker(credentials, request, options)
             self:finishExtensionWorker(finished_active, result)
         end,
         on_timeout = function(timed_out_active)
+            if not timed_out_active or timed_out_active.canceled then
+                return
+            end
             if self.extension_worker_active == timed_out_active then
                 self.extension_worker_active = nil
             end
-            self:closeLoadingMessage(timed_out_active and timed_out_active.loading_message)
+            closeExtensionLoading(self, timed_out_active)
             if not options.silent then
                 self:showMessage(extensionTimeoutMessage(timed_out_active and timed_out_active.request and timed_out_active.request.action))
             end
+        end,
+        on_cancel = function(canceled_active)
+            if self.extension_worker_active == canceled_active then
+                self.extension_worker_active = nil
+            end
+            closeExtensionLoading(self, canceled_active)
         end,
         on_cleanup = function(cleaned_active)
             if self.extension_worker_active == cleaned_active then
@@ -212,8 +246,10 @@ function Methods:startExtensionWorker(credentials, request, options)
             end
         end,
         on_error = function(err)
-            self.extension_worker_active = nil
-            self:closeLoadingMessage(active.loading_message)
+            if self.extension_worker_active == active then
+                self.extension_worker_active = nil
+            end
+            closeExtensionLoading(self, active)
             if not options.silent then
                 local message = trim(err)
                 if message ~= "" then
@@ -233,12 +269,12 @@ function Methods:cancelExtensionWorker()
     if not active then
         return false
     end
-    active.canceled = true
     self.extension_worker_active = nil
-    self:closeLoadingMessage(active.loading_message)
+    closeExtensionLoading(self, active)
     if SubprocessJob.cancel then
         SubprocessJob.cancel(active)
     end
+    active.canceled = true
     return true
 end
 
@@ -246,8 +282,10 @@ function Methods:finishExtensionWorker(active, result)
     if active and active.canceled then
         return false
     end
-    self.extension_worker_active = nil
-    self:closeLoadingMessage(active and active.loading_message)
+    if self.extension_worker_active == active then
+        self.extension_worker_active = nil
+    end
+    closeExtensionLoading(self, active)
     if not credentialsMatch(active and active.credentials, SuwayomiSettings:load()) then
         return false
     end
@@ -256,6 +294,7 @@ function Methods:finishExtensionWorker(active, result)
         and type(result.sources) == "table"
         and result.action
         and result.action ~= "fetch"
+        and result.action ~= "load"
         and result.source_refresh_ok ~= false
     then
         self:saveSourceCache(active and active.credentials, result.sources)
@@ -289,7 +328,7 @@ function Methods:showExtensions()
         return
     end
     return self:startExtensionWorker(credentials, {
-        action = "fetch",
+        action = "load",
     }, {
         loading_message = I18n.t("Loading extensions..."),
         force_new = true,

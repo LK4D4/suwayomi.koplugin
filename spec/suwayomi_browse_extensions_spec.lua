@@ -160,8 +160,13 @@ local function buildController(extension_module, overrides)
         showMessage = function(self, message)
             table.insert(self.messages, message)
         end,
-        showLoadingMessage = function(_, message)
-            return { message = message }
+        showLoadingMessage = function(_, message, dismiss_callback)
+            local loading = {
+                message = message,
+                dismiss_callback = dismiss_callback,
+            }
+            controller.last_loading = loading
+            return loading
         end,
         closeLoadingMessage = function(_, loading_message)
             controller.closed_loading = loading_message
@@ -468,7 +473,7 @@ describe("suwayomi/browse/extensions", function()
         assert.is_nil(ui_calls.updated_extensions_menu.options.show_empty_extension_sections)
     end)
 
-    it("opens extension list fetches as a new menu and resets stale search query", function()
+    it("opens extension list loads as a new menu and resets stale search query", function()
         local extensions = loadExtensions()
         local started
         local controller = buildController(extensions, {
@@ -485,7 +490,7 @@ describe("suwayomi/browse/extensions", function()
         controller:showExtensions()
 
         assert.is_nil(controller.current_extension_search_query)
-        assert.are.equal("fetch", started.request.action)
+        assert.are.equal("load", started.request.action)
         assert.is_true(started.options.force_new)
     end)
 
@@ -554,6 +559,79 @@ describe("suwayomi/browse/extensions", function()
         })
 
         assert.is_false(rendered)
+    end)
+
+    it("cancels read-only load and fetch workers from loading overlay dismiss and ignores late results", function()
+        for _, action in ipairs({ "load", "fetch" }) do
+            local started_options
+            local canceled = {}
+            local terminated = {}
+            local controller = buildController(loadExtensionsWithSubprocessStub(function(options)
+                started_options = options
+            end, nil, {
+                cancel = function(active)
+                    table.insert(canceled, active)
+                    active.canceled = true
+                    table.insert(terminated, active)
+                    if active.on_cancel then
+                        active.on_cancel(active)
+                    end
+                end,
+            }))
+            local rendered = false
+            controller.showFetchedExtensions = function()
+                rendered = true
+            end
+
+            assert.is_true(controller:startExtensionWorker({ server_url = "https://suwayomi.example" }, { action = action }))
+            assert.is_function(started_options.on_cancel)
+            local first_active = controller.extension_worker_active
+            local first_loading = controller.last_loading
+            local dismiss = first_loading.dismiss_callback
+            assert.is_function(dismiss)
+
+            dismiss()
+
+            assert.are.equal(1, #canceled)
+            assert.are.equal(first_active, canceled[1])
+            assert.is_true(first_active.canceled)
+            assert.is_nil(controller.extension_worker_active)
+            assert.are.equal(first_loading, controller.closed_loading)
+            assert.is_nil(first_loading.dismiss_callback)
+
+            -- Replacement worker cannot be canceled by a stale dismiss callback
+            assert.is_true(controller:startExtensionWorker({ server_url = "https://suwayomi.example" }, { action = action }))
+            local replacement_active = controller.extension_worker_active
+            dismiss()
+            assert.are.equal(replacement_active, controller.extension_worker_active)
+            assert.are.equal(1, #terminated)
+
+            -- Late result for canceled first worker never opens or updates menu
+            assert.is_false(controller:finishExtensionWorker(first_active, {
+                ok = true,
+                action = action,
+                extensions = { { pkg_name = "pkg.late", name = "Late" } },
+            }))
+            assert.is_false(rendered)
+            assert.are.equal(replacement_active, controller.extension_worker_active)
+        end
+    end)
+
+    it("does not attach a cancel callback to mutating extension workers", function()
+        for _, action in ipairs({ "install", "update", "uninstall", "update_all" }) do
+            local started_options
+            local controller = buildController(loadExtensionsWithSubprocessStub(function(options)
+                started_options = options
+            end))
+
+            assert.is_true(controller:startExtensionWorker({ server_url = "https://suwayomi.example" }, {
+                action = action,
+                pkg_name = "pkg.mangadex",
+            }))
+            assert.is_not_nil(controller.last_loading)
+            assert.is_nil(controller.last_loading.dismiss_callback)
+            assert.is_not_nil(started_options.active)
+        end
     end)
 
     it("drops stale extension worker results after credentials change", function()
@@ -968,29 +1046,124 @@ describe("suwayomi/browse/extensions", function()
         assert.are.same({ "worker panic: pkg.mangadex exploded" }, controller.messages)
     end)
 
-    it("does not clear source cache from extension list fetch results", function()
-        local extensions = loadExtensions()
-        local controller = buildController(extensions)
-        controller.saved_source_cache = {
-            credentials = { server_url = "https://suwayomi.example" },
-            sources = {
-                { id = "old-source", name = "Old Source" },
-            },
-        }
+    it("does not touch source cache or open source menu from extension list load or fetch results", function()
+        for _, action in ipairs({ "load", "fetch" }) do
+            local extensions = loadExtensions()
+            local refreshed_sources
+            local controller = buildController(extensions, {
+                current_sources_menu = { kind = "sources-menu" },
+                filterSourcesByLanguage = function(_, sources)
+                    return sources
+                end,
+                showSourceList = function(_, sources, options)
+                    refreshed_sources = {
+                        sources = sources,
+                        options = options,
+                    }
+                end,
+            })
+            controller.saved_source_cache = {
+                credentials = { server_url = "https://suwayomi.example" },
+                sources = {
+                    { id = "old-source", name = "Old Source" },
+                },
+            }
 
-        controller:finishExtensionWorker({
-            credentials = { server_url = "https://suwayomi.example" },
-        }, {
-            ok = true,
-            action = "fetch",
-            sources = {},
-            extensions = {
-                { pkg_name = "pkg.mangadex", name = "MangaDex", is_installed = false },
-            },
-        })
+            controller:finishExtensionWorker({
+                credentials = { server_url = "https://suwayomi.example" },
+            }, {
+                ok = true,
+                action = action,
+                sources = {},
+                extensions = {
+                    { pkg_name = "pkg.mangadex", name = "MangaDex", is_installed = false },
+                },
+            })
 
-        assert.are.equal("old-source", controller.saved_source_cache.sources[1].id)
-        assert.are.equal("pkg.mangadex", ui_calls.extensions_menu.extensions[1].pkg_name)
+            assert.are.equal("old-source", controller.saved_source_cache.sources[1].id)
+            assert.is_nil(refreshed_sources)
+            assert.are.equal("pkg.mangadex", ui_calls.extensions_menu.extensions[1].pkg_name)
+        end
+    end)
+
+    it("terminates real SubprocessJob and cleans up on loading overlay dismiss", function()
+        resetModules()
+        package.loaded["ui/uimanager"] = nil
+        package.preload["ui/uimanager"] = nil
+        stubDependencies()
+        local terminated = {}
+        local done = false
+        local scheduled = {}
+        local original_remove = os.remove
+        local removed_paths = {}
+        os.remove = function(path)
+            removed_paths[path] = true
+            return original_remove(path)
+        end
+
+        package.loaded["ffi/util"] = nil
+        package.preload["ffi/util"] = function()
+            return {
+                runInSubProcess = function()
+                    return 4242
+                end,
+                isSubProcessDone = function()
+                    return done
+                end,
+                terminateSubProcess = function(pid)
+                    table.insert(terminated, pid)
+                end,
+            }
+        end
+        package.loaded["ui/uimanager"] = nil
+        package.preload["ui/uimanager"] = function()
+            return {
+                scheduleIn = function(_, _, fn)
+                    table.insert(scheduled, fn)
+                end,
+            }
+        end
+
+        local ok_test, err_test = pcall(function()
+            local extensions = require("suwayomi/browse/extensions")
+            local controller = buildController(extensions, {
+                getExtensionWorkerResultPath = function()
+                    return "/tmp/suwayomi_ext_cancel_test.json"
+                end,
+            })
+
+            assert.is_true(controller:startExtensionWorker({ server_url = "https://suwayomi.example" }, {
+                action = "load",
+            }))
+            local active = controller.extension_worker_active
+            local loading = controller.last_loading
+            assert.is_not_nil(active)
+            assert.is_function(loading.dismiss_callback)
+
+            loading.dismiss_callback()
+
+            assert.are.same({ 4242 }, terminated)
+            assert.is_true(active.canceled)
+            assert.is_nil(controller.extension_worker_active)
+            assert.are.equal(loading, controller.closed_loading)
+            assert.is_nil(loading.dismiss_callback)
+
+            done = true
+            local poll_fn = scheduled[#scheduled]
+            assert.is_function(poll_fn)
+            poll_fn()
+
+            assert.is_true(active.cleaned)
+            assert.is_true(removed_paths["/tmp/suwayomi_ext_cancel_test.json"])
+            assert.is_nil(ui_calls.extensions_menu)
+        end)
+
+        os.remove = original_remove
+        package.loaded["ui/uimanager"] = nil
+        package.preload["ui/uimanager"] = nil
+        if not ok_test then
+            error(err_test)
+        end
     end)
 
     it("refreshes an open source menu after extension install changes sources", function()
