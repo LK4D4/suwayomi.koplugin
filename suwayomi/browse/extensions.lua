@@ -1,10 +1,11 @@
 -- Boundary: Browse extension management flow.
 --
--- Responsibility: render extension menus and coordinate extension load/fetch/install/update/uninstall
+-- Responsibility: render extension menus, filter extensions by session language,
+-- NSFW preference, and search query, and coordinate extension load/fetch/install/update/uninstall
 -- worker results without blocking KOReader UI callbacks on network work.
--- Owned state: plugin-bound current extension menu/action and active worker.
+-- Owned state: plugin-bound current extension menu/action, session language/search filters, and active worker.
 -- Dependencies: KOReader UI helpers, plugin i18n facade, Suwayomi settings,
--- subprocess job helper, and Browse extension worker.
+-- SourceLanguages, subprocess job helper, and Browse extension worker.
 -- External data: extension records, source refresh results, credentials, and
 -- worker files are treated as untrusted until normalized locally.
 
@@ -385,6 +386,305 @@ function Methods:showExtensionActions(extension)
     }) or {})
 end
 
+local function normalizeExtensionLanguage(lang)
+    if lang == nil then
+        return nil
+    end
+    lang = tostring(lang)
+    if lang == "" then
+        return nil
+    end
+    return lang
+end
+
+local function readBrowseSettings(self)
+    if type(self.loadBrowseSettings) == "function" then
+        local settings = self:loadBrowseSettings()
+        if type(settings) == "table" then
+            return settings
+        end
+    end
+    if SuwayomiSettings and type(SuwayomiSettings.loadBrowseSettings) == "function" then
+        local settings = SuwayomiSettings:loadBrowseSettings()
+        if type(settings) == "table" then
+            return settings
+        end
+    end
+    return { show_nsfw_sources = false }
+end
+
+local function isUninstalledExtension(extension)
+    return type(extension) == "table"
+        and extension.is_installed ~= true
+        and extension.has_update ~= true
+end
+
+local function extensionMatchesBrowseFilters(extension, selected_languages, browse_settings)
+    if type(extension) ~= "table" then
+        return false
+    end
+    if not isUninstalledExtension(extension) then
+        return true
+    end
+    local lang = normalizeExtensionLanguage(extension.lang)
+    if lang and selected_languages[lang] ~= true then
+        return false
+    end
+    if browse_settings.show_nsfw_sources ~= true and extension.is_nsfw == true then
+        return false
+    end
+    return true
+end
+
+local function filterVisibleExtensions(self, extensions, query)
+    local selected_languages = self:getExtensionLanguageFilterSet()
+    local browse_settings = readBrowseSettings(self)
+    local filtered = {}
+    for _ , extension in ipairs(extensions or {}) do
+        if extensionMatchesBrowseFilters(extension, selected_languages, browse_settings) then
+            table.insert(filtered, extension)
+        end
+    end
+    return filterExtensionsBySearch(filtered, query)
+end
+
+local function currentSearchQuery(self)
+    return trim(self.current_extension_search_query)
+end
+
+local function activeSearchQuery(self)
+    local query = currentSearchQuery(self)
+    return query ~= "" and query or nil
+end
+
+local function trackExtensionsMenu(self, target_menu)
+    if target_menu and self.trackSuwayomiScreen then
+        self:trackSuwayomiScreen("browse-extensions", target_menu)
+    end
+end
+
+local buildExtensionMenuOptions
+
+local function updateVisibleExtensions(self, target_menu, options)
+    local SuwayomiUI = getUI()
+    if target_menu and SuwayomiUI.updateExtensionsMenu then
+        local visible = filterVisibleExtensions(self, self.current_extensions_all, currentSearchQuery(self))
+        local function selectExtension(extension)
+            return self:showExtensionActions(extension)
+        end
+        SuwayomiUI.updateExtensionsMenu(
+            target_menu,
+            visible,
+            selectExtension,
+            buildExtensionMenuOptions(self, target_menu, options)
+        )
+        trackExtensionsMenu(self, target_menu)
+    end
+    return target_menu
+end
+
+local function applySearch(self, query)
+    self.current_extension_search_query = trim(query)
+    return updateVisibleExtensions(self, self.current_extensions_menu)
+end
+
+local function showSearchPrompt(self)
+    local SuwayomiUI = getUI()
+    if SuwayomiUI.showExtensionSearchPrompt then
+        return SuwayomiUI.showExtensionSearchPrompt(currentSearchQuery(self), function(query)
+            return applySearch(self, query)
+        end)
+    end
+    return false
+end
+
+buildExtensionMenuOptions = function(self, target_menu, options, get_menu)
+    options = options or {}
+    local credentials = options.credentials or self.current_extension_credentials
+    local query = activeSearchQuery(self)
+    local summary = self:getExtensionLanguageFilterSummary()
+    local actions = {
+        {
+            id = "search_extensions",
+            text = query
+                and I18n.cf("extension action", "Search extensions: %1", query)
+                or I18n.c("extension action", "Search extensions"),
+        },
+    }
+    if query then
+        table.insert(actions, {
+            id = "clear_extension_search",
+            text = I18n.cf("extension action", "Clear search: %1", query),
+        })
+    end
+    table.insert(actions, { id = "refresh_extensions", text = I18n.t("Refresh extension list") })
+    table.insert(actions, {
+        id = "filter_extension_languages",
+        text = I18n.cf("extension action", "Extension languages: %1", summary),
+    })
+
+    local menu_options = {}
+    if self.getTitleBarMenuOptions then
+        menu_options = self:getTitleBarMenuOptions({
+            title = I18n.t("Suwayomi Extensions"),
+            actions = actions,
+            onSelect = function(action, _, menu_context)
+                if action and action.id == "search_extensions" then
+                    return showSearchPrompt(self)
+                elseif action and action.id == "clear_extension_search" then
+                    return applySearch(self, "")
+                elseif action and action.id == "refresh_extensions" then
+                    return self:startExtensionWorker(credentials, {
+                        action = "fetch",
+                    }, {
+                        loading_message = I18n.t("Refreshing extensions..."),
+                    })
+                elseif action and action.id == "filter_extension_languages" then
+                    return self:showExtensionLanguageFilterActions(
+                        self:getExtensionLanguageFilterChoices(self.current_extensions_all),
+                        menu_context
+                    )
+                end
+            end,
+        }) or {}
+    end
+    menu_options.close_callback = function()
+        local expected = target_menu or (get_menu and get_menu())
+        if self.current_extensions_menu == expected then
+            self.current_extensions_menu = nil
+            self.current_extension_search_query = nil
+        end
+    end
+    menu_options.thumbnail_credentials = credentials
+    menu_options.subtitle = query
+        and I18n.join({ I18n.f('Search: "%1"', query), I18n.f("Languages: %1", summary) }, " · ")
+        or I18n.f("Languages: %1", summary)
+    if query or options.action ~= "uninstall" then
+        menu_options.focus_extension_pkg_name = options.updated_pkg_name
+    elseif options.updated_pkg_name then
+        menu_options.itemnumber = 1
+    end
+    if query then
+        menu_options.empty_text = I18n.t("No matching extensions")
+        menu_options.show_empty_extension_sections = true
+        menu_options.on_close = function()
+            applySearch(self, "")
+            return true
+        end
+    else
+        menu_options.empty_text = I18n.t("No extensions match the current filters")
+    end
+    return menu_options
+end
+
+function Methods:getExtensionLanguageFilterSet()
+    if type(self.current_extension_language_filters) == "table" then
+        return self.current_extension_language_filters
+    end
+
+    local selected
+    local source_filters = type(self.getSourceLanguageFilterSet) == "function"
+        and self:getSourceLanguageFilterSet()
+        or nil
+    if type(source_filters) == "table" then
+        selected = {}
+        for lang, enabled in pairs(source_filters) do
+            if enabled then
+                selected[lang] = true
+            end
+        end
+    else
+        selected = { en = true }
+    end
+    selected["all"] = true
+    self.current_extension_language_filters = selected
+    return self.current_extension_language_filters
+end
+
+function Methods:getExtensionLanguageFilterSummary()
+    local selected_labels = {}
+    for lang, selected in pairs(self:getExtensionLanguageFilterSet()) do
+        if selected then
+            table.insert(selected_labels, SourceLanguages.formatLabel(lang))
+        end
+    end
+    table.sort(selected_labels, function(left, right)
+        return left:lower() < right:lower()
+    end)
+    return #selected_labels > 0 and table.concat(selected_labels, ", ") or I18n.t("none")
+end
+
+function Methods:getExtensionLanguageFilterChoices(extensions)
+    local seen = {}
+    local languages = {}
+    local selected = self:getExtensionLanguageFilterSet()
+    for _ , extension in ipairs(extensions or self.current_extensions_all or {}) do
+        if type(extension) == "table" then
+            local lang = normalizeExtensionLanguage(extension.lang)
+            if lang and not seen[lang] then
+                seen[lang] = true
+                table.insert(languages, lang)
+            end
+        end
+    end
+    table.sort(languages, SourceLanguages.compare)
+
+    local choices = {}
+    for _ , lang in ipairs(languages) do
+        table.insert(choices, {
+            code = lang,
+            label = SourceLanguages.formatLabel(lang),
+            enabled = selected[lang] == true,
+        })
+    end
+    return choices
+end
+
+function Methods:toggleExtensionLanguageFilter(language, enabled)
+    local lang = normalizeExtensionLanguage(language)
+    if not lang then
+        return false
+    end
+    local selected = self:getExtensionLanguageFilterSet()
+    selected[lang] = enabled == true or nil
+    if self.current_extensions_menu then
+        updateVisibleExtensions(self, self.current_extensions_menu)
+    end
+    return true
+end
+
+function Methods:showExtensionLanguageFilterActions(choices, menu_context)
+    local SuwayomiUI = getUI()
+    if not SuwayomiUI.showLanguageMenu then
+        return false
+    end
+    local language_menu
+    local function refreshLanguageMenu()
+        if SuwayomiUI.updateLanguageMenu then
+            SuwayomiUI.updateLanguageMenu(language_menu, {
+                title = I18n.t("Extension languages"),
+                show_done = false,
+                languages = self:getExtensionLanguageFilterChoices(self.current_extensions_all),
+                anchor = menu_context and menu_context.anchor,
+            }, function(code, enabled)
+                self:toggleExtensionLanguageFilter(code, enabled)
+                refreshLanguageMenu()
+            end)
+        end
+    end
+    language_menu = SuwayomiUI.showLanguageMenu({
+        title = I18n.t("Extension languages"),
+        show_done = false,
+        languages = choices or self:getExtensionLanguageFilterChoices(self.current_extensions_all),
+        anchor = menu_context and menu_context.anchor,
+        onToggle = function(code, enabled)
+            self:toggleExtensionLanguageFilter(code, enabled)
+            refreshLanguageMenu()
+        end,
+    })
+    return true
+end
+
 function Methods:showFetchedExtensions(result, options)
     local SuwayomiUI = getUI()
     options = options or {}
@@ -399,115 +699,21 @@ function Methods:showFetchedExtensions(result, options)
 
     local extensions = type(result.extensions) == "table" and result.extensions or {}
     self.current_extensions_all = extensions
+    self.current_extension_credentials = options.credentials
+    if not options.force_new and self.current_extensions_menu and SuwayomiUI.updateExtensionsMenu then
+        return updateVisibleExtensions(self, self.current_extensions_menu, options)
+    end
+
     local menu
     local function selectExtension(extension)
         return self:showExtensionActions(extension)
     end
-    local buildExtensionMenuOptions
-    local function trackExtensionsMenu(target_menu)
-        if target_menu and self.trackSuwayomiScreen then
-            self:trackSuwayomiScreen("browse-extensions", target_menu)
-        end
-    end
-    local function currentSearchQuery()
-        return trim(self.current_extension_search_query)
-    end
-    local function visibleExtensions()
-        return filterExtensionsBySearch(extensions, currentSearchQuery())
-    end
-    local function activeSearchQuery()
-        local query = currentSearchQuery()
-        return query ~= "" and query or nil
-    end
-    local function updateVisibleExtensions(target_menu)
-        if target_menu and SuwayomiUI.updateExtensionsMenu then
-            SuwayomiUI.updateExtensionsMenu(target_menu, visibleExtensions(), selectExtension, buildExtensionMenuOptions(target_menu))
-            trackExtensionsMenu(target_menu)
-        end
-        return target_menu
-    end
-    local function applySearch(query)
-        self.current_extension_search_query = trim(query)
-        return updateVisibleExtensions(self.current_extensions_menu)
-    end
-    local function showSearchPrompt()
-        if SuwayomiUI.showExtensionSearchPrompt then
-            return SuwayomiUI.showExtensionSearchPrompt(currentSearchQuery(), applySearch)
-        end
-        return false
-    end
-    buildExtensionMenuOptions = function(target_menu)
-        local query = activeSearchQuery()
-        local actions = {
-            {
-                id = "search_extensions",
-                text = query
-                    and I18n.cf("extension action", "Search extensions: %1", query)
-                    or I18n.c("extension action", "Search extensions"),
-            },
-        }
-        if query then
-            table.insert(actions, {
-                id = "clear_extension_search",
-                text = I18n.cf("extension action", "Clear search: %1", query),
-            })
-        end
-        table.insert(actions, { id = "refresh_extensions", text = I18n.t("Refresh extension list") })
-
-        local menu_options = {}
-        if self.getTitleBarMenuOptions then
-            menu_options = self:getTitleBarMenuOptions({
-                title = I18n.t("Suwayomi Extensions"),
-                actions = actions,
-                onSelect = function(action)
-                    if action and action.id == "search_extensions" then
-                        return showSearchPrompt()
-                    elseif action and action.id == "clear_extension_search" then
-                        return applySearch("")
-                    elseif action and action.id == "refresh_extensions" then
-                        return self:startExtensionWorker(options.credentials, {
-                            action = "fetch",
-                        }, {
-                            loading_message = I18n.t("Refreshing extensions..."),
-                        })
-                    end
-                end,
-            }) or {}
-        end
-        menu_options.close_callback = function()
-            if self.current_extensions_menu == (target_menu or menu) then
-                self.current_extensions_menu = nil
-                self.current_extension_search_query = nil
-            end
-        end
-        menu_options.thumbnail_credentials = options.credentials
-        if query or options.action ~= "uninstall" then
-            menu_options.focus_extension_pkg_name = options.updated_pkg_name
-        elseif options.updated_pkg_name then
-            menu_options.itemnumber = 1
-        end
-        if query then
-            menu_options.empty_text = I18n.t("No matching extensions")
-            menu_options.show_empty_extension_sections = true
-            menu_options.on_close = function()
-                applySearch("")
-                return true
-            end
-        end
-        return menu_options
-    end
-
-    self.current_extension_credentials = options.credentials
-    if not options.force_new and self.current_extensions_menu and SuwayomiUI.updateExtensionsMenu then
-        local existing_menu = self.current_extensions_menu
-        SuwayomiUI.updateExtensionsMenu(existing_menu, visibleExtensions(), selectExtension, buildExtensionMenuOptions(existing_menu))
-        trackExtensionsMenu(existing_menu)
-        return self.current_extensions_menu
-    end
-
-    menu = SuwayomiUI.showExtensionsMenu(visibleExtensions(), selectExtension, buildExtensionMenuOptions())
+    local visible = filterVisibleExtensions(self, extensions, currentSearchQuery(self))
+    menu = SuwayomiUI.showExtensionsMenu(visible, selectExtension, buildExtensionMenuOptions(self, nil, options, function()
+        return menu
+    end))
     self.current_extensions_menu = menu
-    trackExtensionsMenu(menu)
+    trackExtensionsMenu(self, menu)
     return self.current_extensions_menu
 end
 

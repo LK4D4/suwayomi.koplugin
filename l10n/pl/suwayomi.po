@@ -846,6 +846,13 @@ msgstr ""
 msgid "Extension install timed out."
 msgstr ""
 
+msgid "Extension languages"
+msgstr ""
+
+msgctxt "extension action"
+msgid "Extension languages: %1"
+msgstr ""
+
 msgid "Extension list loading timed out."
 msgstr ""
 
@@ -985,6 +992,9 @@ msgid ""
 msgstr ""
 
 msgid "Language"
+msgstr ""
+
+msgid "Languages: %1"
 msgstr ""
 
 msgctxt "source mode"
@@ -1181,6 +1191,9 @@ msgid "No eligible chapters match the saved scanlator filter."
 msgstr ""
 
 msgid "No error details were recorded."
+msgstr ""
+
+msgid "No extensions match the current filters"
 msgstr ""
 
 msgid "No manga in this library category."
@@ -1476,6 +1489,9 @@ msgid "Search query"
 msgstr ""
 
 msgid "Search text"
+msgstr ""
+
+msgid "Search: \"%1\""
 msgstr ""
 
 msgctxt "source mode"
@@ -1838,6 +1854,9 @@ msgid "failed"
 msgstr ""
 
 msgid "no"
+msgstr ""
+
+msgid "none"
 msgstr ""
 
 msgid "not set"

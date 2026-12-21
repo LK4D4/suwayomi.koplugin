@@ -353,6 +353,21 @@ describe("suwayomi/ui/browse", function()
         assert.are.equal("tx:Available (0)", menu.item_table[3].text)
     end)
 
+    it("forwards subtitle in showExtensionsMenu and updateExtensionsMenu", function()
+        local browse = require("suwayomi/ui/browse")
+
+        browse.showExtensionsMenu({}, function() end, {
+            subtitle = "Languages: All, English",
+        })
+        assert.are.equal("Languages: All, English", shown_dialog.subtitle)
+
+        local menu = shown_dialog
+        browse.updateExtensionsMenu(menu, {}, function() end, {
+            subtitle = 'Search: "dex" · Languages: All',
+        })
+        assert.are.equal('Search: "dex" · Languages: All', menu.updated_options.subtitle)
+    end)
+
     it("shows extension actions including Details through the shared action dialog", function()
         local browse = require("suwayomi/ui/browse")
         local selected = {}

@@ -43,6 +43,17 @@ local function installMarkerI18n()
             cf = function(context, template, ...)
                 return "ctx:" .. tostring(context) .. ":" .. substitute(template, { ... })
             end,
+            join = function(parts, separator)
+                local rendered = {}
+                local source = parts or {}
+                for index = 1, table.maxn(source) do
+                    local part = source[index]
+                    if part ~= nil and part ~= "" then
+                        table.insert(rendered, tostring(part))
+                    end
+                end
+                return table.concat(rendered, "tx:" .. tostring(separator or " "))
+            end,
         }
     end
 end
@@ -97,11 +108,24 @@ local function stubDependencies(options)
                 }
                 return { kind = "extension-details" }
             end,
+            showLanguageMenu = function(menu_options)
+                ui_calls.language_menu = {
+                    options = menu_options,
+                }
+                return { kind = "language-menu" }
+            end,
+            updateLanguageMenu = function(menu, menu_options, onToggle)
+                ui_calls.updated_language_menu = {
+                    menu = menu,
+                    options = menu_options,
+                    onToggle = onToggle,
+                }
+            end,
         }
     end
 
     package.preload["suwayomi/settings"] = function()
-        return {
+        local settings = {
             load = function()
                 if options.loadCredentials then
                     return options.loadCredentials()
@@ -109,6 +133,15 @@ local function stubDependencies(options)
                 return options.credentials or { server_url = "https://suwayomi.example" }
             end,
         }
+        if options.loadBrowseSettings or options.browse_settings then
+            settings.loadBrowseSettings = function()
+                if options.loadBrowseSettings then
+                    return options.loadBrowseSettings()
+                end
+                return options.browse_settings
+            end
+        end
+        return settings
     end
 
     package.preload["suwayomi/browse/extension_worker"] = function()
@@ -248,7 +281,11 @@ describe("suwayomi/browse/extensions", function()
 
     it("filters fetched extensions from title menu search and clears the query", function()
         local extensions = loadExtensions()
-        local controller = buildController(extensions)
+        local controller = buildController(extensions, {
+            getSourceLanguageFilterSet = function()
+                return { en = true, vi = true }
+            end,
+        })
 
         controller:showFetchedExtensions({
             ok = true,
@@ -1230,5 +1267,183 @@ describe("suwayomi/browse/extensions", function()
         assert.are.equal(0, #controller.saved_source_cache.sources)
         assert.are.equal(0, #refreshed_sources.sources)
         assert.are.equal(0, #refreshed_sources.options.all_sources)
+    end)
+
+    it("seeds extension language filters from source filters plus all without mutating source filters, and falls back to en plus all", function()
+        local extensions = loadExtensions()
+        local source_filters = { ja = true, es = true }
+        local controller = buildController(extensions, {
+            getSourceLanguageFilterSet = function()
+                return source_filters
+            end,
+        })
+
+        local seeded = controller:getExtensionLanguageFilterSet()
+        assert.are.same({ ja = true, es = true, all = true }, seeded)
+        assert.is_nil(source_filters.all)
+
+        -- Mutating extension filter set does not mutate source_filters and is reused across calls.
+        controller:toggleExtensionLanguageFilter("fr", true)
+        assert.is_nil(source_filters.fr)
+        assert.are.equal(seeded, controller:getExtensionLanguageFilterSet())
+        assert.is_true(controller:getExtensionLanguageFilterSet().fr)
+
+        local fallback_controller = buildController(extensions)
+        assert.are.same({ en = true, all = true }, fallback_controller:getExtensionLanguageFilterSet())
+    end)
+
+    it("opens extension language picker, toggles filters in place without network calls, and keeps installed/update/obsolete/no-lang extensions visible", function()
+        local extensions = loadExtensions()
+        local worker_started = false
+        local controller = buildController(extensions, {
+            startExtensionWorker = function()
+                worker_started = true
+            end,
+        })
+
+        controller:showFetchedExtensions({
+            ok = true,
+            extensions = {
+                { pkg_name = "pkg.inst_ja", name = "Installed JA", lang = "ja", is_installed = true },
+                { pkg_name = "pkg.upd_fr", name = "Update FR", lang = "fr", is_installed = true, has_update = true },
+                { pkg_name = "pkg.obs_de", name = "Obsolete DE", lang = "de", is_installed = true, is_obsolete = true },
+                { pkg_name = "pkg.avail_en", name = "Available EN", lang = "en", is_installed = false },
+                { pkg_name = "pkg.avail_all", name = "Available All", lang = "all", is_installed = false },
+                { pkg_name = "pkg.avail_ja", name = "Available JA", lang = "ja", is_installed = false },
+                { pkg_name = "pkg.avail_nolang", name = "Available NoLang", lang = "", is_installed = false },
+            },
+        }, { credentials = { server_url = "https://suwayomi.example" } })
+
+        -- Initial render filters out Available JA while keeping EN, All, NoLang, Installed, Update, Obsolete.
+        local initial_pkgs = {}
+        for _, ext in ipairs(ui_calls.extensions_menu.extensions) do
+            initial_pkgs[ext.pkg_name] = true
+        end
+        assert.is_true(initial_pkgs["pkg.inst_ja"])
+        assert.is_true(initial_pkgs["pkg.upd_fr"])
+        assert.is_true(initial_pkgs["pkg.obs_de"])
+        assert.is_true(initial_pkgs["pkg.avail_en"])
+        assert.is_true(initial_pkgs["pkg.avail_all"])
+        assert.is_true(initial_pkgs["pkg.avail_nolang"])
+        assert.is_nil(initial_pkgs["pkg.avail_ja"])
+
+        assert.are.equal("filter_extension_languages", controller.title_menu_options.actions[3].id)
+        assert.are.equal("ctx:extension action:Extension languages: All, English", controller.title_menu_options.actions[3].text)
+        assert.are.equal("tx:Languages: All, English", ui_calls.extensions_menu.options.subtitle)
+
+        controller.title_menu_options.onSelect({ id = "filter_extension_languages" }, nil, { anchor = "ext-anchor" })
+        assert.are.equal("tx:Extension languages", ui_calls.language_menu.options.title)
+        assert.is_false(ui_calls.language_menu.options.show_done)
+        assert.are.equal("ext-anchor", ui_calls.language_menu.options.anchor)
+        assert.are.same({
+            { code = "all", label = "All", enabled = true },
+            { code = "de", label = "Deutsch", enabled = false },
+            { code = "en", label = "English", enabled = true },
+            { code = "fr", label = "Français", enabled = false },
+            { code = "ja", label = "日本語", enabled = false },
+        }, ui_calls.language_menu.options.languages)
+
+        ui_calls.language_menu.options.onToggle("ja", true)
+
+        assert.is_false(worker_started)
+        local updated_pkgs = {}
+        for _, ext in ipairs(ui_calls.updated_extensions_menu.extensions) do
+            updated_pkgs[ext.pkg_name] = true
+        end
+        assert.is_true(updated_pkgs["pkg.avail_ja"])
+        assert.are.equal("tx:Languages: All, English, 日本語", ui_calls.updated_extensions_menu.options.subtitle)
+        assert.are.equal("ctx:extension action:Extension languages: All, English, 日本語", controller.title_menu_options.actions[3].text)
+        assert.are.equal("tx:Extension languages", ui_calls.updated_language_menu.options.title)
+
+        -- Disable all languages and verify summary falls back to "none".
+        ui_calls.updated_language_menu.onToggle("all", false)
+        ui_calls.updated_language_menu.onToggle("en", false)
+        ui_calls.updated_language_menu.onToggle("ja", false)
+        assert.are.equal("tx:none", controller:getExtensionLanguageFilterSummary())
+        assert.are.equal("tx:Languages: tx:none", ui_calls.updated_extensions_menu.options.subtitle)
+        assert.is_false(worker_started)
+
+        -- Direct filter changes are reflected lazily when reopening the picker from the stale title menu callback.
+        local stale_on_select = controller.title_menu_options.onSelect
+        controller:toggleExtensionLanguageFilter("fr", true)
+        stale_on_select({ id = "filter_extension_languages" }, nil, { anchor = "ext-anchor" })
+        assert.are.same({
+            { code = "all", label = "All", enabled = false },
+            { code = "de", label = "Deutsch", enabled = false },
+            { code = "en", label = "English", enabled = false },
+            { code = "fr", label = "Français", enabled = true },
+            { code = "ja", label = "日本語", enabled = false },
+        }, ui_calls.language_menu.options.languages)
+    end)
+
+    it("filters uninstalled NSFW extensions according to browse settings while keeping installed NSFW extensions visible", function()
+        local extensions = loadExtensions({
+            browse_settings = { show_nsfw_sources = false },
+        })
+        local controller = buildController(extensions)
+
+        local sample = {
+            { pkg_name = "pkg.nsfw_avail", name = "NSFW Avail", lang = "en", is_installed = false, is_nsfw = true },
+            { pkg_name = "pkg.sfw_avail", name = "SFW Avail", lang = "en", is_installed = false, is_nsfw = false },
+            { pkg_name = "pkg.nsfw_inst", name = "NSFW Inst", lang = "en", is_installed = true, is_nsfw = true },
+            { pkg_name = "pkg.nsfw_upd", name = "NSFW Upd", lang = "en", is_installed = false, has_update = true, is_nsfw = true },
+            { pkg_name = "pkg.nsfw_obs", name = "NSFW Obs", lang = "en", is_installed = true, is_obsolete = true, is_nsfw = true },
+        }
+
+        controller:showFetchedExtensions({ ok = true, extensions = sample }, {
+            credentials = { server_url = "https://suwayomi.example" },
+        })
+
+        local hidden_pkgs = {}
+        for _, ext in ipairs(ui_calls.extensions_menu.extensions) do
+            hidden_pkgs[ext.pkg_name] = true
+        end
+        assert.is_nil(hidden_pkgs["pkg.nsfw_avail"])
+        assert.is_true(hidden_pkgs["pkg.sfw_avail"])
+        assert.is_true(hidden_pkgs["pkg.nsfw_inst"])
+        assert.is_true(hidden_pkgs["pkg.nsfw_upd"])
+        assert.is_true(hidden_pkgs["pkg.nsfw_obs"])
+
+        -- Controller loadBrowseSettings takes precedence and shows uninstalled NSFW when true.
+        controller.loadBrowseSettings = function()
+            return { show_nsfw_sources = true }
+        end
+        controller:showFetchedExtensions({ ok = true, extensions = sample }, {
+            credentials = { server_url = "https://suwayomi.example" },
+            force_new = true,
+        })
+
+        local shown_pkgs = {}
+        for _, ext in ipairs(ui_calls.extensions_menu.extensions) do
+            shown_pkgs[ext.pkg_name] = true
+        end
+        assert.is_true(shown_pkgs["pkg.nsfw_avail"])
+    end)
+
+    it("formats empty-filter options and combined search plus language subtitle", function()
+        local extensions = loadExtensions()
+        local controller = buildController(extensions)
+
+        controller:showFetchedExtensions({
+            ok = true,
+            extensions = {
+                { pkg_name = "pkg.ja_only", name = "JA Only", lang = "ja", is_installed = false },
+            },
+        }, { credentials = { server_url = "https://suwayomi.example" } })
+
+        assert.are.equal(0, #ui_calls.extensions_menu.extensions)
+        assert.are.equal("tx:No extensions match the current filters", ui_calls.extensions_menu.options.empty_text)
+        assert.is_nil(ui_calls.extensions_menu.options.show_empty_extension_sections)
+        assert.are.equal("tx:Languages: All, English", ui_calls.extensions_menu.options.subtitle)
+
+        controller.title_menu_options.onSelect({ id = "search_extensions" })
+        ui_calls.extension_search_prompt.onSearch("only")
+
+        assert.are.equal("tx:No matching extensions", ui_calls.updated_extensions_menu.options.empty_text)
+        assert.is_true(ui_calls.updated_extensions_menu.options.show_empty_extension_sections)
+        assert.are.equal(
+            'tx:Search: "only"tx: · tx:Languages: All, English',
+            ui_calls.updated_extensions_menu.options.subtitle
+        )
     end)
 end)

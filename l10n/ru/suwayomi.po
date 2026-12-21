@@ -938,6 +938,15 @@ msgstr "Расширение установлено, но источники н�
 msgid "Extension install timed out."
 msgstr "Истекло время ожидания установки расширения."
 
+#, fuzzy
+msgid "Extension languages"
+msgstr "Расширение"
+
+#, fuzzy
+msgctxt "extension action"
+msgid "Extension languages: %1"
+msgstr "Название, язык или пакет расширения"
+
 msgid "Extension list loading timed out."
 msgstr "Истекло время ожидания загрузки списка расширений."
 
@@ -1083,6 +1092,9 @@ msgstr ""
 "Открытые главы не удаляются. «Выкл.» отключает только эту настройку."
 
 msgid "Language"
+msgstr ""
+
+msgid "Languages: %1"
 msgstr ""
 
 msgctxt "source mode"
@@ -1297,6 +1309,10 @@ msgstr ""
 
 msgid "No error details were recorded."
 msgstr "Подробности ошибки не сохранены."
+
+#, fuzzy
+msgid "No extensions match the current filters"
+msgstr "Нет манги, соответствующей этим фильтрам."
 
 msgid "No manga in this library category."
 msgstr "В этой категории библиотеки нет манги."
@@ -1614,6 +1630,10 @@ msgstr "Поисковый запрос"
 
 msgid "Search text"
 msgstr "Текст поиска"
+
+#, fuzzy
+msgid "Search: \"%1\""
+msgstr "Поиск: %1"
 
 msgctxt "source mode"
 msgid "Search: %1"
@@ -1999,6 +2019,10 @@ msgstr "ошибка"
 
 msgid "no"
 msgstr "нет"
+
+#, fuzzy
+msgid "none"
+msgstr "Не хранить"
 
 msgid "not set"
 msgstr "не задано"

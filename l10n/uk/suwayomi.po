@@ -949,6 +949,15 @@ msgstr "Розширення встановлено, але не вдалося 
 msgid "Extension install timed out."
 msgstr "Час очікування встановлення розширення минув."
 
+#, fuzzy
+msgid "Extension languages"
+msgstr "Розширення"
+
+#, fuzzy
+msgctxt "extension action"
+msgid "Extension languages: %1"
+msgstr "Назва, мова або пакет розширення"
+
 msgid "Extension list loading timed out."
 msgstr "Час очікування завантаження списку розширень минув."
 
@@ -1095,6 +1104,9 @@ msgstr ""
 "лише це налаштування."
 
 msgid "Language"
+msgstr ""
+
+msgid "Languages: %1"
 msgstr ""
 
 msgctxt "source mode"
@@ -1310,6 +1322,10 @@ msgstr ""
 
 msgid "No error details were recorded."
 msgstr "Подробиці помилки не збережено."
+
+#, fuzzy
+msgid "No extensions match the current filters"
+msgstr "Жодна манґа не відповідає цим фільтрам."
 
 msgid "No manga in this library category."
 msgstr "У цій категорії бібліотеки немає манґи."
@@ -1626,6 +1642,10 @@ msgstr "Пошуковий запит"
 
 msgid "Search text"
 msgstr "Текст пошуку"
+
+#, fuzzy
+msgid "Search: \"%1\""
+msgstr "Пошук: %1"
 
 msgctxt "source mode"
 msgid "Search: %1"
@@ -2012,6 +2032,10 @@ msgstr "не пройдено"
 
 msgid "no"
 msgstr "ні"
+
+#, fuzzy
+msgid "none"
+msgstr "Не зберігати"
 
 msgid "not set"
 msgstr "не вказано"

@@ -854,6 +854,15 @@ msgstr "扩展安装成功，但源刷新失败：%1"
 msgid "Extension install timed out."
 msgstr "扩展安装超时。"
 
+#, fuzzy
+msgid "Extension languages"
+msgstr "扩展"
+
+#, fuzzy
+msgctxt "extension action"
+msgid "Extension languages: %1"
+msgstr "扩展名称、语言或包名"
+
 msgid "Extension list loading timed out."
 msgstr "扩展列表加载超时。"
 
@@ -992,6 +1001,9 @@ msgstr ""
 "章节不会被删除。“关闭”只停用此设置。"
 
 msgid "Language"
+msgstr ""
+
+msgid "Languages: %1"
 msgstr ""
 
 msgctxt "source mode"
@@ -1198,6 +1210,10 @@ msgstr "没有符合下载条件的章节匹配已保存的汉化组筛选器。
 
 msgid "No error details were recorded."
 msgstr "未记录错误详情。"
+
+#, fuzzy
+msgid "No extensions match the current filters"
+msgstr "没有漫画匹配这些筛选条件。"
 
 msgid "No manga in this library category."
 msgstr "此书架分类中没有漫画。"
@@ -1505,6 +1521,10 @@ msgstr "搜索内容"
 
 msgid "Search text"
 msgstr "搜索文本"
+
+#, fuzzy
+msgid "Search: \"%1\""
+msgstr "搜索：%1"
 
 msgctxt "source mode"
 msgid "Search: %1"
@@ -1876,6 +1896,10 @@ msgstr "失败"
 
 msgid "no"
 msgstr "否"
+
+#, fuzzy
+msgid "none"
+msgstr "不保留"
 
 msgid "not set"
 msgstr "未设置"

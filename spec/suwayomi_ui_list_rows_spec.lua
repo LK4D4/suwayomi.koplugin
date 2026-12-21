@@ -481,6 +481,66 @@ describe("suwayomi/ui/list_rows", function()
         assert.are.equal("Available (0)", menu_table[3].text)
     end)
 
+    it("groups obsolete extensions in their own section only when non-empty and sorts each section deterministically", function()
+        local rows = require("suwayomi/ui/list_rows")
+        local menu_table = rows.buildExtensionMenuTable({
+            { pkg_name = "pkg.z", name = "zeta", is_installed = false },
+            { pkg_name = "pkg.b", name = "Alpha", is_installed = false },
+            { pkg_name = "pkg.a", name = "alpha", is_installed = false },
+            { pkg_name = "pkg.inst2", name = "Beta", is_installed = true },
+            { pkg_name = "pkg.inst1", name = "alpha", is_installed = true },
+            { pkg_name = "pkg.obs2", name = "Old Z", is_installed = true, is_obsolete = true },
+            { pkg_name = "pkg.obs1", name = "old A", is_installed = true, is_obsolete = true },
+            { pkg_name = "pkg.upd2", name = "Upd B", is_installed = true, has_update = true, is_obsolete = true },
+            { pkg_name = "pkg.upd1", name = "upd A", is_installed = true, has_update = true },
+        })
+
+        local texts = {}
+        for _, row in ipairs(menu_table) do
+            table.insert(texts, row.text)
+        end
+
+        assert.are.same({
+            "Updates (2)",
+            "upd A",
+            "Upd B",
+            "Obsolete (2)",
+            "old A",
+            "Old Z",
+            "Installed (2)",
+            "alpha",
+            "Beta",
+            "Available (3)",
+            "alpha",
+            "Alpha",
+            "zeta",
+        }, texts)
+        -- Tie-broken by pkg_name when case-folded titles match.
+        assert.are.equal("pkg.a", menu_table[11].extension.pkg_name)
+        assert.are.equal("pkg.b", menu_table[12].extension.pkg_name)
+    end)
+
+    it("renders installed sections cleanly when available is empty and shows empty_text only when nothing matches", function()
+        local rows = require("suwayomi/ui/list_rows")
+
+        local installed_only = rows.buildExtensionMenuTable({
+            { pkg_name = "pkg.installed", name = "Installed Source", is_installed = true },
+        }, {
+            empty_text = "No extensions match the current filters",
+        })
+        assert.are.equal(2, #installed_only)
+        assert.are.equal("Installed (1)", installed_only[1].text)
+        assert.are.equal("Installed Source", installed_only[2].text)
+
+        local none_matching = rows.buildExtensionMenuTable({}, {
+            empty_text = "No extensions match the current filters",
+            show_empty_sections = true,
+        })
+        assert.are.equal(1, #none_matching)
+        assert.are.equal("No extensions match the current filters", none_matching[1].text)
+        assert.is_false(none_matching[1].select_enabled)
+    end)
+
     it("keeps extension status on the first right-column line and markers on the second", function()
         local rows = require("suwayomi/ui/list_rows")
 
