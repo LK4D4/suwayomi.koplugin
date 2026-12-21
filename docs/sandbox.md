@@ -1,12 +1,12 @@
 # Sandbox runbook
 
-Use this only for opt-in live server or KOReader verification. Select the required evidence in [the testing guide](agents/testing.md). Feature scenarios live in [testing recipes](testing-recipes.md).
+Use this for required UI visual validation and opt-in live server or KOReader integration checks. Select the required evidence in [the testing guide](agents/testing.md). Feature scenarios live in [testing recipes](testing-recipes.md).
 
 ## Start a fresh sandbox
 
 ### Prerequisites
 
-The shipped launcher supports **Linux x86_64**: native Linux, Windows with [WSLg](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps), or a Linux VM with a desktop. It is not a native Windows or macOS runtime launcher. Docker is not required.
+The shipped launcher supports **Linux x86_64**: native Linux, Windows with [WSLg](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps), a Linux VM with a desktop, or a headless Linux/cloud host with Xvfb. It is not a native Windows or macOS runtime launcher. Docker is not required.
 
 Provide these prerequisites in that Linux environment:
 
@@ -84,6 +84,8 @@ xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/sandbox.py --root "$ROOT
 ```
 
 When sending input with `xdotool` to an `xvfb-run` reader, read both `DISPLAY` and `XAUTHORITY` from the reader process's `/proc/<pid>/environ` matched by `KO_HOME`.
+
+`run reader` does not require `run server`. For UI-only visual validation of synthetic states that a fresh local Suwayomi-Server does not expose (such as multiple extension updates, obsolete/NSFW entries, or multi-language pickers), you can run a disposable loopback mock GraphQL server outside the checkout on `127.0.0.1:<server_port>` enforcing the Basic Auth credentials from `secrets.json`, then run the reader under `xvfb-run`, capture and inspect `ui screenshot` PNGs, and stop both processes when done. Record mock-server runs as UI rendering evidence, not live server compatibility.
 
 `status` reports running/stopped state, not readiness. A spawned PID, open TCP port, or HTTP acknowledgment alone is not readiness or a successful plugin request. Report startup failure directly. `stop` targets only sandbox-owned services; never stop another application to free a port.
 

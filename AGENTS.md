@@ -49,9 +49,10 @@ Select LuaJIT explicitly: some Busted launchers default to plain Lua 5.1, which 
 
 - Isolate KOReader dependencies with `package.preload`; clear `package.loaded` and module state before requiring modules under test. Reuse existing fixtures.
 - Keep `spec/main_spec.lua` focused on lifecycle/composition. Settings specs stub `datastorage` and `luasettings`; actual settings are KOReader's `suwayomi.lua`.
-- Test the reported bug, normal workflow, and relevant nearby failures. Tests need no live server, KOReader install, or local manga library unless explicitly requested.
+- Test the reported bug, normal workflow, and relevant nearby failures. Unit specs stay offline and need no live server, KOReader install, or local manga library.
+- Visually validate every UI change (screens, menus, dialogs, row layout, pagination, subtitles, icons, or spacing) in desktop KOReader via `scripts/sandbox.py` (under `xvfb-run` on headless Linux/cloud hosts): deploy the candidate, exercise the changed and affected views through ordinary widgets, capture and inspect `ui screenshot` PNGs (using the sandbox server, or a disposable loopback mock GraphQL server outside the checkout for synthetic states), and stop owned services when done. If desktop KOReader cannot run in the environment, report the blocker and mark visual layout **unverified**; stubbed specs do not prove rendered UI. See [docs/agents/testing.md](docs/agents/testing.md) and [docs/sandbox.md](docs/sandbox.md).
 - Run focused checks while editing; run full lint, specs, and l10n on completed runtime changes. Repeat checks invalidated by later edits or integration; report unavailable checks.
-- For prose, review the diff, links, consistency, and scope. Run executable checks when changed examples, commands, or packaging warrant them. Distinguish automated evidence from device observations; unrun cases are not passes.
+- For prose, review the diff, links, consistency, and scope. Run executable checks when changed examples, commands, or packaging warrant them. Distinguish offline specs, desktop KOReader framebuffer observations, and physical device checks; unrun cases are not passes.
 
 ## Packaging
 
