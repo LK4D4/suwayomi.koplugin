@@ -52,6 +52,8 @@ After the last page of a Suwayomi-linked book, KOReader's finish popup offers **
 
 The title-bar menu offers **Library** and **Suwayomi home**. Home provides **Browse** for source search and extensions, **Downloads** for progress/cancel/retry, **Sync** for pending read/unread changes, and **Settings**. Back from the Library root exits the plugin.
 
+On the **Extensions** screen, **Extension languages** filters uninstalled extensions for the current session (defaulting to your active source languages plus **All**) while keeping **Updates**, **Obsolete**, and **Installed** entries visible; **Show NSFW sources** in Browse settings controls whether uninstalled NSFW extensions appear.
+
 Browse manga results default to List when no view preference is saved. Existing saved choices are preserved. Tap the small menu icon at the bottom left to choose **List**, **Cover only**, or **Cover with text** (titles below the covers). Your choice is saved, and switching views keeps your place. Tap a manga to open it. Grids adapt to the screen width; paging and status messages remain full-width rows.
 
 ### Read offline
@@ -90,7 +92,7 @@ Your device still needs to connect to copy chapters. Plugin **Auto-download** an
 
 - **Plugin missing?** Check that its folder is named `suwayomi.koplugin`, then restart KOReader.
 - **Can't connect?** Check that the server is running and reachable from your device, and verify your URL and credentials.
-- **Source missing?** Install or update its extension from **Browse**. Check **Show NSFW sources** in Browse settings if relevant.
+- **Source missing?** Install or update its extension from **Browse**. Check **Extension languages** on the Extensions screen and **Show NSFW sources** in Browse settings if relevant.
 - **Download failed?** Open **Downloads** and tap the failed entry for details or to retry. For an archive warning, use **Verify download**; use **Redownload** if it reports damage.
 
 Still stuck? [Open an issue](https://github.com/LK4D4/suwayomi.koplugin/issues). Include your KOReader and Suwayomi versions and what happened, but leave out credentials and private library details.

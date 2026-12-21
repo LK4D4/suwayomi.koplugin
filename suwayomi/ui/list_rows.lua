@@ -257,23 +257,44 @@ local function sectionTitle(label, count)
     return string.format("%s (%d)", label, count)
 end
 
+local function compareExtensions(left, right)
+    local left_title = ListRows.getExtensionTitle(left):lower()
+    local right_title = ListRows.getExtensionTitle(right):lower()
+    if left_title ~= right_title then
+        return left_title < right_title
+    end
+    return tostring(left.pkg_name or "") < tostring(right.pkg_name or "")
+end
+
 function ListRows.buildExtensionMenuTable(extensions, options)
     options = options or {}
     local menu_table = {}
     local updates = {}
+    local obsolete = {}
     local installed = {}
     local available = {}
-    local show_empty_sections = options.show_empty_sections == true and #(extensions or {}) > 0
 
     for _index, extension in ipairs(extensions or {}) do
-        if type(extension) == "table" and extension.has_update == true then
-            table.insert(updates, extension)
-        elseif type(extension) == "table" and extension.is_installed == true then
-            table.insert(installed, extension)
-        else
-            table.insert(available, extension)
+        if type(extension) == "table" then
+            if extension.has_update == true then
+                table.insert(updates, extension)
+            elseif extension.is_installed == true and extension.is_obsolete == true then
+                table.insert(obsolete, extension)
+            elseif extension.is_installed == true then
+                table.insert(installed, extension)
+            else
+                table.insert(available, extension)
+            end
         end
     end
+
+    table.sort(updates, compareExtensions)
+    table.sort(obsolete, compareExtensions)
+    table.sort(installed, compareExtensions)
+    table.sort(available, compareExtensions)
+
+    local show_empty_sections = options.show_empty_sections == true
+        and (#updates + #obsolete + #installed + #available) > 0
 
     local function appendSection(label, group, show_empty)
         if #group == 0 and not show_empty then
@@ -286,6 +307,7 @@ function ListRows.buildExtensionMenuTable(extensions, options)
     end
 
     appendSection(I18n.t("Updates"), updates)
+    appendSection(I18n.t("Obsolete"), obsolete)
     appendSection(I18n.t("Installed"), installed, show_empty_sections)
     appendSection(I18n.t("Available"), available, show_empty_sections)
 
