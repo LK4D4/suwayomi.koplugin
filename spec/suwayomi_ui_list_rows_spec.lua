@@ -541,6 +541,60 @@ describe("suwayomi/ui/list_rows", function()
         assert.is_false(none_matching[1].select_enabled)
     end)
 
+    it("inserts an inline Update all row only when 2+ updates exist and on_update_all is provided", function()
+        local rows = require("suwayomi/ui/list_rows")
+        local called = 0
+        local on_update_all = function()
+            called = called + 1
+        end
+
+        local zero_updates = rows.buildExtensionMenuTable({
+            { pkg_name = "pkg.a", name = "A", is_installed = true },
+        }, { on_update_all = on_update_all })
+        assert.are.equal("Installed (1)", zero_updates[1].text)
+        assert.is_nil(zero_updates[1].is_update_all_row)
+
+        local one_update = rows.buildExtensionMenuTable({
+            { pkg_name = "pkg.a", name = "A", is_installed = true, has_update = true },
+        }, { on_update_all = on_update_all })
+        assert.are.equal("Updates (1)", one_update[1].text)
+        assert.are.equal("A", one_update[2].text)
+        assert.is_nil(one_update[2].is_update_all_row)
+
+        local no_callback = rows.buildExtensionMenuTable({
+            { pkg_name = "pkg.a", name = "A", is_installed = true, has_update = true },
+            { pkg_name = "pkg.b", name = "B", is_installed = true, has_update = true },
+        }, {})
+        assert.are.equal("Updates (2)", no_callback[1].text)
+        assert.are.equal("A", no_callback[2].text)
+
+        local two_updates = rows.buildExtensionMenuTable({
+            { pkg_name = "pkg.a", name = "A", is_installed = true, has_update = true },
+            { pkg_name = "pkg.b", name = "B", is_installed = true, has_update = true },
+        }, { on_update_all = on_update_all })
+        assert.are.equal("Updates (2)", two_updates[1].text)
+        assert.are.equal("Update all (2)", two_updates[2].text)
+        assert.is_true(two_updates[2].title_bold)
+        assert.is_true(two_updates[2].keep_menu_open)
+        assert.is_true(two_updates[2].is_update_all_row)
+        assert.are.equal("A", two_updates[3].text)
+        assert.are.equal("B", two_updates[4].text)
+
+        two_updates[2].callback()
+        assert.are.equal(1, called)
+
+        local filtered_update = rows.buildExtensionMenuTable({
+            { pkg_name = "pkg.a", name = "A", is_installed = true, has_update = true },
+        }, {
+            on_update_all = on_update_all,
+            update_all_count = 3,
+        })
+        assert.are.equal("Updates (1)", filtered_update[1].text)
+        assert.are.equal("Update all (3)", filtered_update[2].text)
+        assert.is_true(filtered_update[2].is_update_all_row)
+        assert.are.equal("A", filtered_update[3].text)
+    end)
+
     it("keeps extension status on the first right-column line and markers on the second", function()
         local rows = require("suwayomi/ui/list_rows")
 

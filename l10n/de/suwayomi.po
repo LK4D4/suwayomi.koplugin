@@ -271,6 +271,15 @@ msgstr ""
 msgid "Basic Auth"
 msgstr ""
 
+msgid "Batch extension update finished, but extension list refresh failed: %1"
+msgstr ""
+
+msgid "Batch extension update finished, but source refresh failed: %1"
+msgstr ""
+
+msgid "Batch extension update timed out."
+msgstr ""
+
 msgid "Book status"
 msgstr ""
 
@@ -876,6 +885,11 @@ msgstr ""
 
 msgid "Failed to save settings."
 msgstr ""
+
+msgid "Failed to update 1 extension: %2"
+msgid_plural "Failed to update %1 extensions: %2"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "File browser"
 msgstr ""
@@ -1747,11 +1761,37 @@ msgctxt "extension action"
 msgid "Update"
 msgstr ""
 
+msgid "Update 1 extension?"
+msgid_plural "Update %1 extensions?"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Update all"
+msgstr ""
+
+msgid "Update all (%1)"
+msgstr ""
+
 msgid "Update available"
 msgstr ""
 
+msgid "Updated %1 of %2 extension. Failed: %3"
+msgid_plural "Updated %1 of %2 extensions. Failed: %3"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Updated 1 extension."
+msgid_plural "Updated %1 extensions."
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "Updates"
 msgstr ""
+
+msgid "Updating 1 extension..."
+msgid_plural "Updating %1 extensions..."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Updating extension..."
 msgstr ""

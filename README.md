@@ -52,7 +52,7 @@ After the last page of a Suwayomi-linked book, KOReader's finish popup offers **
 
 The title-bar menu offers **Library** and **Suwayomi home**. Home provides **Browse** for source search and extensions, **Downloads** for progress/cancel/retry, **Sync** for pending read/unread changes, and **Settings**. Back from the Library root exits the plugin.
 
-On the **Extensions** screen, **Extension languages** filters uninstalled extensions for the current session (defaulting to your active source languages plus **All**) while keeping **Updates**, **Obsolete**, and **Installed** entries visible; **Show NSFW sources** in Browse settings controls whether uninstalled NSFW extensions appear.
+On the **Extensions** screen, **Extension languages** filters uninstalled extensions for the current session (defaulting to your active source languages plus **All**) while keeping **Updates**, **Obsolete**, and **Installed** entries visible; **Show NSFW sources** in Browse settings controls whether uninstalled NSFW extensions appear. When two or more extensions have updates, **Update all** updates them together from the **Updates** section or title-bar menu.
 
 Browse manga results default to List when no view preference is saved. Existing saved choices are preserved. Tap the small menu icon at the bottom left to choose **List**, **Cover only**, or **Cover with text** (titles below the covers). Your choice is saved, and switching views keeps your place. Tap a manga to open it. Grids adapt to the screen width; paging and status messages remain full-width rows.
 

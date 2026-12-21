@@ -54,6 +54,14 @@ local function installMarkerI18n()
                 end
                 return table.concat(rendered, "tx:" .. tostring(separator or " "))
             end,
+            count = function(count, singular, plural)
+                local text = tonumber(count) == 1 and singular or plural
+                return "tx:" .. substitute(text, { count })
+            end,
+            nf = function(count, singular, plural, ...)
+                local text = tonumber(count) == 1 and singular or plural
+                return "tx:" .. substitute(text, { ... })
+            end,
         }
     end
 end
@@ -1445,5 +1453,296 @@ describe("suwayomi/browse/extensions", function()
             'tx:Search: "only"tx: · tx:Languages: All, English',
             ui_calls.updated_extensions_menu.options.subtitle
         )
+    end)
+
+    it("exposes Update all only when 2+ deduplicated extensions in current_extensions_all have updates, even while filtered", function()
+        local extensions = loadExtensions()
+        local controller = buildController(extensions)
+
+        controller:showFetchedExtensions({
+            ok = true,
+            extensions = {
+                { pkg_name = "pkg.alpha", name = "Alpha", has_update = true },
+                { pkg_name = "pkg.beta", name = "Beta", is_installed = true, has_update = false },
+            },
+        }, { credentials = { server_url = "https://suwayomi.example" } })
+
+        assert.is_nil(ui_calls.extensions_menu.options.on_update_all)
+        assert.is_nil(ui_calls.extensions_menu.options.update_all_count)
+        for _, action in ipairs(controller.title_menu_options.actions) do
+            assert.are_not.equal("update_all_extensions", action.id)
+        end
+
+        controller:showFetchedExtensions({
+            ok = true,
+            extensions = {
+                { pkg_name = "pkg.alpha", name = "Alpha", has_update = true },
+                { pkg_name = " pkg.alpha ", name = "Alpha Dup", has_update = true },
+                { pkg_name = "", name = "Nameless", has_update = true },
+                { pkg_name = "pkg.gamma", name = "Gamma", has_update = true },
+                { pkg_name = "pkg.other", name = "Other", is_installed = false },
+            },
+        }, { credentials = { server_url = "https://suwayomi.example" } })
+
+        assert.is_function(ui_calls.updated_extensions_menu.options.on_update_all)
+        assert.are.equal(2, ui_calls.updated_extensions_menu.options.update_all_count)
+        local update_all_action
+        for _, action in ipairs(controller.title_menu_options.actions) do
+            if action.id == "update_all_extensions" then
+                update_all_action = action
+            end
+        end
+        assert.is_table(update_all_action)
+        assert.are.equal("tx:Update all (2)", update_all_action.text)
+
+        ui_calls.updated_extensions_menu = nil
+        controller.title_menu_options.onSelect({ id = "search_extensions" })
+        ui_calls.extension_search_prompt.onSearch("other")
+
+        assert.are.equal(1, #ui_calls.updated_extensions_menu.extensions)
+        assert.is_function(ui_calls.updated_extensions_menu.options.on_update_all)
+        assert.are.equal(2, ui_calls.updated_extensions_menu.options.update_all_count)
+        local filtered_action
+        for _, action in ipairs(controller.title_menu_options.actions) do
+            if action.id == "update_all_extensions" then
+                filtered_action = action
+            end
+        end
+        assert.is_table(filtered_action)
+        assert.are.equal("tx:Update all (2)", filtered_action.text)
+    end)
+
+    it("prompts for confirmation before starting update_all worker, preserves credentials after filtering, and respects cancel", function()
+        local extensions = loadExtensions()
+        local started
+        local controller = buildController(extensions, {
+            startExtensionWorker = function(_, credentials, request, options)
+                started = {
+                    credentials = credentials,
+                    request = request,
+                    options = options,
+                }
+            end,
+        })
+
+        controller:showFetchedExtensions({
+            ok = true,
+            extensions = {
+                { pkg_name = "pkg.alpha", name = "Alpha", has_update = true },
+                { pkg_name = "pkg.beta", name = "Beta", has_update = true },
+            },
+        }, { credentials = { server_url = "https://suwayomi.example" } })
+
+        ui_calls.extensions_menu.options.on_update_all()
+        assert.is_table(ui_calls.confirm)
+        assert.are.equal("tx:Update 2 extensions?", ui_calls.confirm.text)
+        assert.is_nil(started)
+
+        ui_calls.confirm = nil
+        controller.title_menu_options.onSelect({ id = "update_all_extensions" })
+
+        assert.is_table(ui_calls.confirm)
+        assert.are.equal("tx:Update 2 extensions?", ui_calls.confirm.text)
+        assert.are.equal("tx:Update all", ui_calls.confirm.ok_text)
+        assert.are.equal("tx:Cancel", ui_calls.confirm.cancel_text)
+        assert.is_nil(started)
+
+        ui_calls.confirm.ok_callback()
+        assert.are.equal("https://suwayomi.example", started.credentials.server_url)
+        assert.are.equal("update_all", started.request.action)
+        assert.are.same({ "pkg.alpha", "pkg.beta" }, started.request.pkg_names)
+        assert.are.same({ ["pkg.alpha"] = "Alpha", ["pkg.beta"] = "Beta" }, started.request.display_names)
+        assert.are.equal("tx:Updating 2 extensions...", started.options.loading_message)
+
+        -- Refreshing via search or language toggle passes options = nil; confirmUpdateAll still uses saved credentials.
+        started = nil
+        controller.title_menu_options.onSelect({ id = "search_extensions" })
+        ui_calls.extension_search_prompt.onSearch("alpha")
+        ui_calls.updated_extensions_menu.options.on_update_all()
+        ui_calls.confirm.ok_callback()
+        assert.is_table(started)
+        assert.are.equal("https://suwayomi.example", started.credentials.server_url)
+        assert.are.equal("update_all", started.request.action)
+
+        started = nil
+        controller:toggleExtensionLanguageFilter("ja", true)
+        controller.title_menu_options.onSelect({ id = "update_all_extensions" })
+        ui_calls.confirm.ok_callback()
+        assert.is_table(started)
+        assert.are.equal("https://suwayomi.example", started.credentials.server_url)
+        assert.are.equal("update_all", started.request.action)
+    end)
+
+    it("scales update_all watchdog timeout with batch size, caps at 600s, and shows batch timeout message", function()
+        local started_options
+        local extensions = loadExtensionsWithSubprocessStub(function(options)
+            started_options = options
+        end)
+        local controller = buildController(extensions, {
+            source_fetch_watchdog_timeout_seconds = 60,
+        })
+
+        assert.is_true(controller:startExtensionWorker({ server_url = "https://suwayomi.example" }, {
+            action = "update_all",
+            pkg_names = { "pkg.a", "pkg.b" },
+        }))
+        assert.are.equal(120, started_options.timeout_seconds)
+        started_options.on_timeout(started_options.active)
+        assert.are.same({ "tx:Batch extension update timed out." }, controller.messages)
+
+        local many = {}
+        for index = 1, 25 do
+            table.insert(many, "pkg." .. tostring(index))
+        end
+        assert.is_true(controller:startExtensionWorker({ server_url = "https://suwayomi.example" }, {
+            action = "update_all",
+            pkg_names = many,
+        }))
+        assert.are.equal(600, started_options.timeout_seconds)
+    end)
+
+    it("handles update_all full success, partial failure with warnings, and total failure completion", function()
+        local extensions = loadExtensions()
+        local refreshed_sources
+        local controller = buildController(extensions, {
+            current_extensions_menu = { kind = "extensions-menu" },
+            current_sources_menu = { kind = "sources-menu" },
+            filterSourcesByLanguage = function(_, sources)
+                return sources
+            end,
+            showSourceList = function(_, sources, options)
+                refreshed_sources = {
+                    sources = sources,
+                    options = options,
+                }
+            end,
+        })
+
+        controller:finishExtensionWorker({
+            credentials = { server_url = "https://suwayomi.example" },
+            loading_message = { message = "Updating 2 extensions..." },
+        }, {
+            ok = true,
+            action = "update_all",
+            requested_count = 2,
+            updated_pkg_names = { "pkg.alpha", "pkg.beta" },
+            failed = {},
+            extension_refresh_ok = true,
+            source_refresh_ok = true,
+            sources = {
+                { id = "s1", name = "Alpha Source" },
+            },
+            extensions = {
+                { pkg_name = "pkg.alpha", name = "Alpha", is_installed = true, has_update = false },
+                { pkg_name = "pkg.beta", name = "Beta", is_installed = true, has_update = false },
+            },
+        })
+
+        assert.are.same({ "tx:Updated 2 extensions." }, controller.messages)
+        assert.are.equal("s1", controller.saved_source_cache.sources[1].id)
+        assert.are.equal("s1", refreshed_sources.sources[1].id)
+        assert.are.equal(2, #ui_calls.updated_extensions_menu.extensions)
+
+        controller.messages = {}
+        refreshed_sources = nil
+        ui_calls.updated_extensions_menu = nil
+        controller.saved_source_cache = {
+            credentials = { server_url = "https://suwayomi.example" },
+            sources = { { id = "old-source", name = "Old Source" } },
+        }
+
+        controller:finishExtensionWorker({
+            credentials = { server_url = "https://suwayomi.example" },
+        }, {
+            ok = true,
+            action = "update_all",
+            requested_count = 3,
+            updated_pkg_names = { "pkg.beta" },
+            failed = {
+                { pkg_name = "pkg.alpha", name = "Alpha", error = "HTTP 500" },
+                { pkg_name = "pkg.gamma", error = "timeout" },
+            },
+            extension_refresh_ok = false,
+            extension_refresh_error = "catalog error",
+            source_refresh_ok = false,
+            source_refresh_error = "source error",
+            sources = {},
+            extensions = {
+                { pkg_name = "pkg.beta", name = "Beta", is_installed = true, has_update = false },
+            },
+        })
+
+        assert.are.same({
+            "tx:Batch extension update finished, but extension list refresh failed: catalog error",
+            "tx:Batch extension update finished, but source refresh failed: source error",
+            "tx:Updated 1 of 3 extensions. Failed: Alpha, pkg.gamma",
+        }, controller.messages)
+        assert.are.equal("old-source", controller.saved_source_cache.sources[1].id)
+        assert.is_nil(refreshed_sources)
+        assert.are.equal("pkg.beta", ui_calls.updated_extensions_menu.extensions[1].pkg_name)
+
+        controller.messages = {}
+        ui_calls.updated_extensions_menu = nil
+
+        controller:finishExtensionWorker({
+            credentials = { server_url = "https://suwayomi.example" },
+        }, {
+            ok = false,
+            action = "update_all",
+            requested_count = 2,
+            updated_pkg_names = {},
+            failed = {
+                { pkg_name = "pkg.alpha", name = "Alpha", error = "APK failed" },
+                { pkg_name = "pkg.gamma", name = "Gamma", error = "APK failed 2" },
+            },
+            extension_refresh_ok = true,
+            sources = {},
+            extensions = {
+                { pkg_name = "pkg.alpha", name = "Alpha", is_installed = true, has_update = true },
+                { pkg_name = "pkg.gamma", name = "Gamma", is_installed = true, has_update = true },
+            },
+        })
+
+        assert.are.same({ "tx:Failed to update 2 extensions: APK failed" }, controller.messages)
+        assert.are.equal("old-source", controller.saved_source_cache.sources[1].id)
+        assert.is_nil(refreshed_sources)
+        assert.are.equal(2, #ui_calls.updated_extensions_menu.extensions)
+
+        controller.messages = {}
+        ui_calls.updated_extensions_menu = nil
+
+        controller:finishExtensionWorker({
+            credentials = { server_url = "https://suwayomi.example" },
+        }, {
+            ok = false,
+            action = "update_all",
+            requested_count = 2,
+            updated_pkg_names = {},
+            failed = {
+                { pkg_name = "pkg.alpha", name = "Alpha" },
+                { pkg_name = "pkg.gamma", name = "Gamma" },
+            },
+            extension_refresh_ok = false,
+            sources = {},
+            extensions = {},
+        })
+
+        assert.are.same({ "tx:Failed to update 2 extensions: tx:Unknown error" }, controller.messages)
+        assert.is_nil(ui_calls.updated_extensions_menu)
+
+        controller.messages = {}
+        controller:finishExtensionWorker({
+            credentials = { server_url = "https://suwayomi.example" },
+        }, {
+            ok = false,
+            action = "update_all",
+            error = "Missing Suwayomi server URL.",
+            updated_pkg_names = {},
+            failed = {},
+            sources = {},
+            extensions = {},
+        })
+
+        assert.are.same({ "Missing Suwayomi server URL." }, controller.messages)
     end)
 end)

@@ -62,6 +62,8 @@ function BrowseUI.showExtensionsMenu(extensions, onSelectCallback, options)
         on_select = onSelectCallback,
         empty_text = options.empty_text,
         show_empty_sections = options.show_empty_extension_sections,
+        on_update_all = options.on_update_all,
+        update_all_count = options.update_all_count,
     })
     return getListMenu().show{
         title = options.title or I18n.t("Suwayomi Extensions"),
@@ -84,6 +86,8 @@ function BrowseUI.updateExtensionsMenu(menu, extensions, onSelectCallback, optio
         on_select = onSelectCallback,
         empty_text = options.empty_text,
         show_empty_sections = options.show_empty_extension_sections,
+        on_update_all = options.on_update_all,
+        update_all_count = options.update_all_count,
     })
     return getListMenu().update(menu, {
         title = options.title or I18n.t("Suwayomi Extensions"),
