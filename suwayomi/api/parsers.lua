@@ -502,18 +502,12 @@ function Parsers.isSourceMetadataFieldError(response_body)
     return false
 end
 
-function Parsers.parseExtensionsResponse(response_body)
-    local payload, _, err = json.decode(response_body, 1, nil)
-    if err then
-        return nil, "Invalid response from Suwayomi server."
-    end
-
-    local extension_nodes = payload
-        and payload.data
-        and payload.data.fetchExtensions
-        and payload.data.fetchExtensions.extensions
+local function parseExtensionList(payload, extension_nodes)
     if type(extension_nodes) ~= "table" then
-        local graph_error = payload and payload.errors and payload.errors[1] and payload.errors[1].message
+        local graph_error = type(payload) == "table"
+            and type(payload.errors) == "table"
+            and type(payload.errors[1]) == "table"
+            and payload.errors[1].message
         return nil, graph_error or "Suwayomi server did not return an extension list."
     end
 
@@ -525,6 +519,52 @@ function Parsers.parseExtensionsResponse(response_body)
         end
     end
     return extensions
+end
+
+function Parsers.parseExtensionsResponse(response_body)
+    local payload, _, err = json.decode(response_body, 1, nil)
+    if err or type(payload) ~= "table" then
+        return nil, "Invalid response from Suwayomi server."
+    end
+
+    local extension_nodes = type(payload.data) == "table"
+        and type(payload.data.fetchExtensions) == "table"
+        and payload.data.fetchExtensions.extensions
+    return parseExtensionList(payload, extension_nodes)
+end
+
+function Parsers.parseStoredExtensionsResponse(response_body)
+    local payload, _, err = json.decode(response_body, 1, nil)
+    if err or type(payload) ~= "table" then
+        return nil, "Invalid response from Suwayomi server."
+    end
+
+    local extension_nodes = type(payload.data) == "table"
+        and type(payload.data.extensions) == "table"
+        and payload.data.extensions.nodes
+    return parseExtensionList(payload, extension_nodes)
+end
+
+function Parsers.isExtensionsQueryFieldError(response_body)
+    local payload = json.decode(response_body, 1, nil)
+    if type(payload) ~= "table" or type(payload.errors) ~= "table" then
+        return false
+    end
+
+    for _, graph_error in ipairs(payload.errors) do
+        local message = tostring(graph_error and graph_error.message or "")
+        local mentions_extensions = message:match("%f[%w_]extensions%f[^%w_]") ~= nil
+        local mentions_optional_field = message:match("iconUrl")
+            or message:match("apkName")
+            or message:match("repo")
+        local looks_like_schema_error = message:match("Cannot query field")
+            or message:match("Unknown field")
+            or message:match("FieldUndefined")
+        if mentions_extensions and not mentions_optional_field and looks_like_schema_error then
+            return true
+        end
+    end
+    return false
 end
 
 function Parsers.parseUpdateExtensionResponse(response_body)

@@ -102,6 +102,18 @@ function Queries._buildSetSourceSavedSearchesMutation(source_id, saved_searches_
     })
 end
 
+function Queries._buildExtensionsQuery()
+    return json.encode({
+        query = "query GET_EXTENSIONS { extensions { nodes { " .. EXTENSION_FIELDS .. " } } }",
+    })
+end
+
+function Queries._buildLegacyExtensionsQuery()
+    return json.encode({
+        query = "query GET_EXTENSIONS { extensions { nodes { " .. LEGACY_EXTENSION_FIELDS .. " } } }",
+    })
+end
+
 function Queries._buildFetchExtensionsMutation()
     return json.encode({
         query = "mutation FETCH_EXTENSIONS { fetchExtensions(input: {}) { extensions { " .. EXTENSION_FIELDS .. " } } }",

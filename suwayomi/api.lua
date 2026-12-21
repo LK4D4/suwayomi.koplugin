@@ -46,6 +46,8 @@ local query_exports = {
     "_buildUpdateChaptersReadMutation",
     "_buildMarkChapterReadMutation",
     "_buildMarkChapterUnreadMutation",
+    "_buildExtensionsQuery",
+    "_buildLegacyExtensionsQuery",
     "_buildFetchExtensionsMutation",
     "_buildLegacyFetchExtensionsMutation",
     "_buildUpdateExtensionMutation",
@@ -63,6 +65,8 @@ local parser_exports = {
     "isSourceMetadataFieldError",
     "isOptionalMangaMetadataFieldError",
     "parseExtensionsResponse",
+    "parseStoredExtensionsResponse",
+    "isExtensionsQueryFieldError",
     "parseUpdateExtensionResponse",
     "parseMangaResponse",
     "parseLibraryMangaResponse",
@@ -156,6 +160,38 @@ function SuwayomiAPI.fetchSources(credentials)
     return {
         ok = true,
         sources = sources,
+    }
+end
+
+function SuwayomiAPI.queryExtensions(credentials)
+    local result = performGraphQLRequest(credentials, SuwayomiAPI._buildExtensionsQuery(), "queryExtensions")
+    if not result.ok then
+        return result
+    end
+    if parsers.isOptionalExtensionMetadataFieldError(result.response_body) then
+        logDebugEvent({ operation = "queryExtensions", event = "legacy_extension_query_retry" })
+        result = performGraphQLRequest(credentials, SuwayomiAPI._buildLegacyExtensionsQuery(), "queryExtensions")
+        if not result.ok then
+            return result
+        end
+    end
+
+    local extensions, parse_error = SuwayomiAPI.parseStoredExtensionsResponse(result.response_body)
+    if not extensions then
+        logDebugEvent({ operation = "queryExtensions", event = "parse_error", error = parse_error })
+        local failure = {
+            ok = false,
+            error = parse_error,
+        }
+        if parsers.isExtensionsQueryFieldError(result.response_body) then
+            failure.schema_error = true
+        end
+        return failure
+    end
+
+    return {
+        ok = true,
+        extensions = extensions,
     }
 end
 

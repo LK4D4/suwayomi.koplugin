@@ -80,10 +80,16 @@ describe("suwayomi/browse/extension_worker", function()
         package.preload.socket = nil
     end)
 
-    it("fetches extensions and writes a normalized result", function()
+    it("fetches extensions directly via fetchExtensions without calling queryExtensions", function()
+        local calls = {}
         package.preload["suwayomi/api"] = function()
             return {
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
+                    return { ok = true, extensions = {} }
+                end,
                 fetchExtensions = function(credentials)
+                    table.insert(calls, "fetchExtensions")
                     return {
                         ok = true,
                         extensions = {
@@ -101,6 +107,8 @@ describe("suwayomi/browse/extension_worker", function()
         }, "/settings/extensions.json")
 
         assert.is_true(result.ok)
+        assert.are.equal("fetch", result.action)
+        assert.are.same({ "fetchExtensions" }, calls)
         assert.are.equal("pkg.mangadex", result.extensions[1].pkg_name)
         assert.are.same(result, worker:readResult("/settings/extensions.json"))
     end)
@@ -153,7 +161,143 @@ describe("suwayomi/browse/extension_worker", function()
         assert.are.same(result, worker:readResult("/settings/extensions_install_error.json"))
     end)
 
-    it("installs an extension, refreshes extensions, and returns refreshed sources for cache update", function()
+    it("loads stored extensions via queryExtensions without calling fetchExtensions", function()
+        local calls = {}
+        package.preload["suwayomi/api"] = function()
+            return {
+                queryExtensions = function(credentials)
+                    table.insert(calls, "queryExtensions")
+                    return {
+                        ok = true,
+                        extensions = {
+                            { pkg_name = "pkg.mangadex", name = "MangaDex" },
+                        },
+                        server_url = credentials.server_url,
+                    }
+                end,
+                fetchExtensions = function()
+                    table.insert(calls, "fetchExtensions")
+                    return { ok = true, extensions = {} }
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local result = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "load",
+        }, "/settings/extensions_load.json")
+
+        assert.is_true(result.ok)
+        assert.are.equal("load", result.action)
+        assert.are.same({ "queryExtensions" }, calls)
+        assert.are.equal("pkg.mangadex", result.extensions[1].pkg_name)
+        assert.are.same(result, worker:readResult("/settings/extensions_load.json"))
+    end)
+
+    it("falls back once to fetchExtensions when load returns an empty stored list", function()
+        local calls = {}
+        package.preload["suwayomi/api"] = function()
+            return {
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
+                    return { ok = true, extensions = {} }
+                end,
+                fetchExtensions = function()
+                    table.insert(calls, "fetchExtensions")
+                    return {
+                        ok = true,
+                        extensions = {
+                            { pkg_name = "pkg.mangadex", name = "MangaDex" },
+                        },
+                    }
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local result = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "load",
+        }, "/settings/extensions_load_empty.json")
+
+        assert.is_true(result.ok)
+        assert.are.equal("load", result.action)
+        assert.are.same({ "queryExtensions", "fetchExtensions" }, calls)
+        assert.are.equal("pkg.mangadex", result.extensions[1].pkg_name)
+    end)
+
+    it("falls back once to fetchExtensions when load hits an extensions schema error", function()
+        for _, query_result in ipairs({
+            { ok = false, schema_error = true, error = "Unsupported query" },
+            { ok = false, error = 'Cannot query field "extensions" on type "Query"' },
+            { ok = false, error = "Validation error (FieldUndefined@[extensions]) : Field 'extensions' is undefined" },
+        }) do
+            local calls = {}
+            package.loaded["suwayomi/browse/extension_worker"] = nil
+            package.loaded["suwayomi/api"] = nil
+            package.preload["suwayomi/api"] = function()
+                return {
+                    queryExtensions = function()
+                        table.insert(calls, "queryExtensions")
+                        return query_result
+                    end,
+                    fetchExtensions = function()
+                        table.insert(calls, "fetchExtensions")
+                        return {
+                            ok = true,
+                            extensions = {
+                                { pkg_name = "pkg.fallback", name = "Fallback" },
+                            },
+                        }
+                    end,
+                }
+            end
+
+            local worker = require("suwayomi/browse/extension_worker")
+            local result = worker:run({ server_url = "https://suwayomi.example" }, {
+                action = "load",
+            }, "/settings/extensions_load_schema_fallback.json")
+
+            assert.is_true(result.ok)
+            assert.are.equal("load", result.action)
+            assert.are.same({ "queryExtensions", "fetchExtensions" }, calls)
+            assert.are.equal("pkg.fallback", result.extensions[1].pkg_name)
+        end
+    end)
+
+    it("does not fall back to fetchExtensions on non-schema queryExtensions errors", function()
+        for _, query_result in ipairs({
+            { ok = false, error = "Connection timed out." },
+            { ok = false, error = 'Cannot query field "iconUrl" on type "Extension"' },
+        }) do
+            local calls = {}
+            package.loaded["suwayomi/browse/extension_worker"] = nil
+            package.loaded["suwayomi/api"] = nil
+            package.preload["suwayomi/api"] = function()
+                return {
+                    queryExtensions = function()
+                        table.insert(calls, "queryExtensions")
+                        return query_result
+                    end,
+                    fetchExtensions = function()
+                        table.insert(calls, "fetchExtensions")
+                        return { ok = true, extensions = {} }
+                    end,
+                }
+            end
+
+            local worker = require("suwayomi/browse/extension_worker")
+            local result = worker:run({ server_url = "https://suwayomi.example" }, {
+                action = "load",
+            }, "/settings/extensions_load_error.json")
+
+            assert.is_false(result.ok)
+            assert.are.equal("load", result.action)
+            assert.are.equal(query_result.error, result.error)
+            assert.are.same({ "queryExtensions" }, calls)
+        end
+    end)
+
+    it("installs an extension, refreshes extensions via queryExtensions, and returns refreshed sources for cache update", function()
         local calls = {}
         local fetch_source_count = 0
         package.preload["suwayomi/api"] = function()
@@ -165,14 +309,18 @@ describe("suwayomi/browse/extension_worker", function()
                         extension = { pkg_name = pkg_name, name = "MangaDex", is_installed = true },
                     }
                 end,
-                fetchExtensions = function()
-                    table.insert(calls, "fetchExtensions")
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
                     return {
                         ok = true,
                         extensions = {
                             { pkg_name = "pkg.mangadex", name = "MangaDex", is_installed = true },
                         },
                     }
+                end,
+                fetchExtensions = function()
+                    table.insert(calls, "fetchExtensions")
+                    return { ok = true, extensions = {} }
                 end,
                 fetchSources = function()
                     fetch_source_count = fetch_source_count + 1
@@ -200,7 +348,7 @@ describe("suwayomi/browse/extension_worker", function()
         }, "/settings/extensions_install.json")
 
         assert.is_true(result.ok)
-        assert.are.same({ "fetchSources", "install:pkg.mangadex", "fetchExtensions", "fetchSources" }, calls)
+        assert.are.same({ "fetchSources", "install:pkg.mangadex", "queryExtensions", "fetchSources" }, calls)
         assert.is_true(result.updated_extension.is_installed)
         assert.are.equal("source-mangadex", result.sources[1].id)
     end)
@@ -217,8 +365,8 @@ describe("suwayomi/browse/extension_worker", function()
                         extension = { pkg_name = pkg_name, name = "MangaDex", is_installed = true },
                     }
                 end,
-                fetchExtensions = function()
-                    table.insert(calls, "fetchExtensions")
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
                     return {
                         ok = false,
                         error = "Extension catalog timed out.",
@@ -254,7 +402,7 @@ describe("suwayomi/browse/extension_worker", function()
         assert.are.equal("Extension catalog timed out.", result.extension_refresh_error)
         assert.are.equal("source-mangadex", result.sources[1].id)
         assert.are.equal("pkg.mangadex", result.extensions[1].pkg_name)
-        assert.are.same({ "fetchSources", "install:pkg.mangadex", "fetchExtensions", "fetchSources" }, calls)
+        assert.are.same({ "fetchSources", "install:pkg.mangadex", "queryExtensions", "fetchSources" }, calls)
     end)
 
     it("retries source refresh after install until the catalog changes", function()
@@ -276,8 +424,8 @@ describe("suwayomi/browse/extension_worker", function()
                         extension = { pkg_name = pkg_name, name = "MangaDex", is_installed = true },
                     }
                 end,
-                fetchExtensions = function()
-                    table.insert(calls, "fetchExtensions")
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
                     return {
                         ok = true,
                         extensions = {
@@ -317,12 +465,96 @@ describe("suwayomi/browse/extension_worker", function()
         assert.are.same({
             "fetchSources:1",
             "install:pkg.mangadex",
-            "fetchExtensions",
+            "queryExtensions",
             "fetchSources:2",
             "sleep:0.5",
             "fetchSources:3",
         }, calls)
         assert.are.equal("source-new", result.sources[2].id)
+    end)
+
+    it("falls back to fetchExtensions after mutation only on schema error, not empty uninstall list", function()
+        local update_calls = {}
+        package.preload["suwayomi/api"] = function()
+            return {
+                updateExtension = function(_, pkg_name, action)
+                    table.insert(update_calls, action .. ":" .. pkg_name)
+                    return {
+                        ok = true,
+                        extension = { pkg_name = pkg_name, name = "MangaDex", is_installed = true },
+                    }
+                end,
+                queryExtensions = function()
+                    table.insert(update_calls, "queryExtensions")
+                    return { ok = false, schema_error = true, error = 'Cannot query field "extensions"' }
+                end,
+                fetchExtensions = function()
+                    table.insert(update_calls, "fetchExtensions")
+                    return {
+                        ok = true,
+                        extensions = {
+                            { pkg_name = "pkg.mangadex", name = "MangaDex", is_installed = true },
+                        },
+                    }
+                end,
+                fetchSources = function()
+                    table.insert(update_calls, "fetchSources")
+                    return { ok = true, sources = {} }
+                end,
+            }
+        end
+
+        local worker = require("suwayomi/browse/extension_worker")
+        local updated = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "update",
+            pkg_name = "pkg.mangadex",
+        }, "/settings/extensions_update_schema_fallback.json")
+
+        assert.is_true(updated.ok)
+        assert.are.same({ "update:pkg.mangadex", "queryExtensions", "fetchExtensions", "fetchSources" }, update_calls)
+
+        local uninstall_calls = {}
+        local uninstall_source_count = 0
+        package.loaded["suwayomi/browse/extension_worker"] = nil
+        package.loaded["suwayomi/api"] = nil
+        package.preload["suwayomi/api"] = function()
+            return {
+                updateExtension = function(_, pkg_name, action)
+                    table.insert(uninstall_calls, action .. ":" .. pkg_name)
+                    return {
+                        ok = true,
+                        extension = { pkg_name = pkg_name, name = "MangaDex", is_installed = false },
+                    }
+                end,
+                queryExtensions = function()
+                    table.insert(uninstall_calls, "queryExtensions")
+                    return { ok = true, extensions = {} }
+                end,
+                fetchExtensions = function()
+                    table.insert(uninstall_calls, "fetchExtensions")
+                    return { ok = true, extensions = { { pkg_name = "pkg.unexpected" } } }
+                end,
+                fetchSources = function()
+                    uninstall_source_count = uninstall_source_count + 1
+                    table.insert(uninstall_calls, "fetchSources")
+                    if uninstall_source_count == 1 then
+                        return { ok = true, sources = { { id = "source-mangadex", name = "MangaDex", lang = "en" } } }
+                    end
+                    return { ok = true, sources = {} }
+                end,
+            }
+        end
+
+        worker = require("suwayomi/browse/extension_worker")
+        local uninstalled = worker:run({ server_url = "https://suwayomi.example" }, {
+            action = "uninstall",
+            pkg_name = "pkg.mangadex",
+        }, "/settings/extensions_uninstall_empty.json")
+
+        assert.is_true(uninstalled.ok)
+        assert.is_true(uninstalled.extension_refresh_ok)
+        assert.are.same({}, uninstalled.extensions)
+        assert.are.same({ "fetchSources", "uninstall:pkg.mangadex", "queryExtensions", "fetchSources" }, uninstall_calls)
     end)
 
     it("uninstalls an extension and refreshes extension/source state", function()
@@ -337,8 +569,8 @@ describe("suwayomi/browse/extension_worker", function()
                         extension = { pkg_name = pkg_name, name = "MangaDex", is_installed = false },
                     }
                 end,
-                fetchExtensions = function()
-                    table.insert(calls, "fetchExtensions")
+                queryExtensions = function()
+                    table.insert(calls, "queryExtensions")
                     return {
                         ok = true,
                         extensions = {
@@ -372,7 +604,7 @@ describe("suwayomi/browse/extension_worker", function()
         }, "/settings/extensions_uninstall.json")
 
         assert.is_true(result.ok)
-        assert.are.same({ "fetchSources", "uninstall:pkg.mangadex", "fetchExtensions", "fetchSources" }, calls)
+        assert.are.same({ "fetchSources", "uninstall:pkg.mangadex", "queryExtensions", "fetchSources" }, calls)
         assert.is_false(result.updated_extension.is_installed)
         assert.are.equal(0, #result.sources)
     end)

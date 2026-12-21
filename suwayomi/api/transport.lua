@@ -524,6 +524,7 @@ local function graphQLAuthRejected(request_body, response_body)
 end
 
 local COMPATIBILITY_FIELDS = {
+    "extensions",
     "iconUrl", "isNsfw", "supportsLatest", "apkName", "repo",
     "author", "artist", "description", "genre", "status", "filters", "meta", "setSourceMetas",
     "latestFetchedChapter", "fetchedAt",

@@ -55,6 +55,78 @@ describe("suwayomi/api/parsers", function()
         assert.is_false(parsers.isOptionalMangaMetadataFieldError([[
             { "errors": [ { "message": "Cannot query field \"chapters\" on type \"Manga\"" } ] }
         ]]))
+
+        assert.is_true(parsers.isExtensionsQueryFieldError([[
+            { "errors": [ { "message": "Cannot query field \"extensions\" on type \"Query\"" } ] }
+        ]]))
+        assert.is_true(parsers.isExtensionsQueryFieldError([[
+            { "errors": [ { "message": "Unknown field \"extensions\"" } ] }
+        ]]))
+        assert.is_true(parsers.isExtensionsQueryFieldError([[
+            { "errors": [ { "message": "Validation error (FieldUndefined@[extensions]) : Field 'extensions' in type 'Query' is undefined" } ] }
+        ]]))
+        assert.is_false(parsers.isExtensionsQueryFieldError([[
+            { "errors": [ { "message": "Cannot query field \"iconUrl\" on type \"Extension\"" } ] }
+        ]]))
+        assert.is_false(parsers.isExtensionsQueryFieldError([[
+            { "errors": [ { "message": "Cannot query field \"apkName\" on type \"Extension\"" } ] }
+        ]]))
+        assert.is_false(parsers.isExtensionsQueryFieldError([[
+            { "errors": [ { "message": "Cannot query field \"repo\" on type \"Extension\"" } ] }
+        ]]))
+        assert.is_false(parsers.isExtensionsQueryFieldError([[
+            { "errors": [ { "message": "Cannot query field \"fetchExtensions\" on type \"Mutation\"" } ] }
+        ]]))
+        assert.is_false(parsers.isExtensionsQueryFieldError([[
+            { "errors": [ { "message": "Failed to query extensions" } ] }
+        ]]))
+        assert.is_false(parsers.isExtensionsQueryFieldError("{"))
+    end)
+
+    it("parses stored extensions responses and surfaces errors", function()
+        local parsed = assert(parsers.parseStoredExtensionsResponse([[
+            { "data": { "extensions": { "nodes": [
+                { "pkgName": "pkg.mangadex", "name": "MangaDex", "lang": "all",
+                  "versionName": "1.4.0", "versionCode": 140, "isNsfw": true,
+                  "isInstalled": true, "hasUpdate": false, "isObsolete": false,
+                  "iconUrl": "/icons/md.png", "apkName": "mangadex.apk", "repo": "https://repo.example" }
+            ] } } }
+        ]]))
+
+        assert.are.equal(1, #parsed)
+        assert.are.equal("pkg.mangadex", parsed[1].pkg_name)
+        assert.are.equal("MangaDex", parsed[1].name)
+        assert.are.equal("all", parsed[1].lang)
+        assert.are.equal("1.4.0", parsed[1].version_name)
+        assert.are.equal(140, parsed[1].version_code)
+        assert.is_true(parsed[1].is_nsfw)
+        assert.is_true(parsed[1].is_installed)
+        assert.is_false(parsed[1].has_update)
+        assert.is_false(parsed[1].is_obsolete)
+        assert.are.equal("/icons/md.png", parsed[1].icon_url)
+        assert.are.equal("mangadex.apk", parsed[1].apk_name)
+        assert.are.equal("https://repo.example", parsed[1].repo)
+
+        local empty = assert(parsers.parseStoredExtensionsResponse([[
+            { "data": { "extensions": { "nodes": [] } } }
+        ]]))
+        assert.are.same({}, empty)
+
+        local invalid, invalid_err = parsers.parseStoredExtensionsResponse("{")
+        assert.is_nil(invalid)
+        assert.are.equal("Invalid response from Suwayomi server.", invalid_err)
+
+        local missing, missing_err = parsers.parseStoredExtensionsResponse([[
+            { "data": { "extensions": null } }
+        ]])
+        assert.is_nil(missing)
+        assert.are.equal("Suwayomi server did not return an extension list.", missing_err)
+
+        local graph, graph_err = parsers.parseStoredExtensionsResponse([[
+            { "errors": [ { "message": "Cannot query field \"extensions\" on type \"Query\"" } ] }
+        ]])
+        assert.is_nil(graph)
+        assert.are.equal('Cannot query field "extensions" on type "Query"', graph_err)
     end)
 
     it("parses source filter schema responses", function()
