@@ -162,6 +162,7 @@ function BrowseUI.showExtensionDetails(extension, options)
     viewer = TextViewer:new{
         title = options.title or I18n.t("Extension details"),
         text = table.concat(lines, "\n"),
+        show_menu = false,
         buttons_table = {
             {
                 {

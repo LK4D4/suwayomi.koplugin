@@ -316,6 +316,7 @@ function ListRows.buildExtensionMenuTable(extensions, options)
             text = I18n.f("Update all (%1)", update_all_count),
             title_bold = true,
             keep_menu_open = true,
+            is_action_row = true,
             is_update_all_row = true,
             callback = function()
                 options.on_update_all()

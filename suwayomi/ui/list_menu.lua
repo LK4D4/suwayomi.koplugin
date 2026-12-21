@@ -200,6 +200,10 @@ local function isSectionHeader(item)
     return type(item) == "table" and item.is_section_header == true
 end
 
+local function isActionRow(item)
+    return type(item) == "table" and (item.is_action_row == true or item.is_update_all_row == true)
+end
+
 local function thumbnailOptionsForItem(item, menu)
     if type(item) ~= "table" then
         return nil
@@ -248,7 +252,7 @@ local function preferredItemHeight(item, base_height, normal_height)
 end
 
 local function hasVariableItemHeight(item)
-    if isSectionHeader(item) then
+    if isSectionHeader(item) or isActionRow(item) then
         return true
     end
     local options = thumbnailOptionsForItem(item)
@@ -409,11 +413,31 @@ function ListMenuItem:buildRowWidget(width, height)
             bold = true,
             fgcolor = Blitbuffer.COLOR_DARK_GRAY,
         }
-        return HorizontalGroup:new{
-            align = "center",
-            HorizontalSpan:new{ width = horizontal_padding },
-            title,
-            HorizontalSpan:new{ width = horizontal_padding },
+        return LeftContainer:new{
+            dimen = Geom:new{ w = width, h = height },
+            HorizontalGroup:new{
+                align = "center",
+                HorizontalSpan:new{ width = horizontal_padding },
+                title,
+                HorizontalSpan:new{ width = horizontal_padding },
+            },
+        }
+    end
+    if isActionRow(self.entry) then
+        local horizontal_padding = scaled(12)
+        local font_height = self.menu and self.menu._suwayomi_base_item_height or height
+        local label = fittingTextBox{
+            text = BD.auto(tostring(self.text or "")),
+            font = "cfont",
+            font_size = fontSizeForRow(18, 20, font_height),
+            width = math.max(1, width - 2 * horizontal_padding),
+            height = height,
+            alignment = "center",
+            bold = self.entry.title_bold == true,
+        }
+        return CenterContainer:new{
+            dimen = Geom:new{ w = width, h = height },
+            label,
         }
     end
 
@@ -597,7 +621,7 @@ function ListMenu.consumePendingItemNumber(menu)
 end
 
 function ListMenu.estimateItemTitleWidth(menu, item, base_height)
-    if isSectionHeader(item) then
+    if isSectionHeader(item) or isActionRow(item) then
         return math.max(1, menu.item_width - 2 * scaled(12))
     end
 
@@ -626,7 +650,46 @@ function ListMenu.estimateItemTitleWidth(menu, item, base_height)
 end
 
 function ListMenu.sectionHeaderHeight(base_height, line_height, row_padding)
-    return math.max(line_height + row_padding, math.floor(base_height * 0.55))
+    return math.min(base_height, line_height + row_padding)
+end
+
+function ListMenu.actionRowHeight(base_height, line_height, row_padding)
+    local padding = 2 * scaled(8) + row_padding
+    return math.min(base_height, math.max(line_height + padding, math.floor(base_height * 0.45)))
+end
+
+local function sectionHeaderLineHeight(base_height)
+    return textBoxLineHeight(fontFace("cfont", fontSizeForRow(16, 20, base_height)))
+end
+
+local function actionRowLineHeight(base_height)
+    return textBoxLineHeight(fontFace("cfont", fontSizeForRow(18, 20, base_height)))
+end
+
+local function paginateItems(menu)
+    menu.page_items = {}
+    local page_items = {}
+    local page_height = 0
+    for index, item in ipairs(menu.item_table) do
+        local required_height = item.height
+        if isSectionHeader(item) and #page_items > 0 then
+            local next_item = menu.item_table[index + 1]
+            if next_item and not isSectionHeader(next_item) then
+                required_height = item.height + next_item.height
+            end
+        end
+        if page_height + required_height <= menu.available_height or #page_items == 0 then
+            table.insert(page_items, index)
+            page_height = page_height + item.height
+        else
+            table.insert(menu.page_items, page_items)
+            page_items = { index }
+            page_height = item.height
+        end
+        if index == #menu.item_table then
+            table.insert(menu.page_items, page_items)
+        end
+    end
 end
 
 function ListMenu.setupFixedItemHeights(menu)
@@ -652,27 +715,19 @@ function ListMenu.setupFixedItemHeights(menu)
 
     local base_height = menu._suwayomi_base_item_height or menu.item_dimen.h
     local normal_height = menu.item_height or base_height
-    local title_face = fontFace("cfont", fontSizeForRow(20, 24, base_height))
     local row_padding = 2 * verticalDefaultSpan() + Size.line.thin
-    local header_height = ListMenu.sectionHeaderHeight(base_height, textBoxLineHeight(title_face), row_padding)
-    menu.page_items = {}
-
-    local page_items = {}
-    local page_height = 0
-    for index, item in ipairs(menu.item_table) do
-        item.height = isSectionHeader(item) and header_height or preferredItemHeight(item, base_height, normal_height)
-        page_height = page_height + item.height
-        if page_height <= menu.available_height or #page_items == 0 then
-            table.insert(page_items, index)
+    local header_height = ListMenu.sectionHeaderHeight(base_height, sectionHeaderLineHeight(base_height), row_padding)
+    local action_height = ListMenu.actionRowHeight(base_height, actionRowLineHeight(base_height), row_padding)
+    for _, item in ipairs(menu.item_table) do
+        if isSectionHeader(item) then
+            item.height = header_height
+        elseif isActionRow(item) then
+            item.height = action_height
         else
-            table.insert(menu.page_items, page_items)
-            page_items = { index }
-            page_height = item.height
-        end
-        if index == #menu.item_table then
-            table.insert(menu.page_items, page_items)
+            item.height = preferredItemHeight(item, base_height, normal_height)
         end
     end
+    paginateItems(menu)
 end
 
 function ListMenu.setupItemHeights(menu)
@@ -685,13 +740,13 @@ function ListMenu.setupItemHeights(menu)
     local title_face = fontFace("cfont", fontSizeForRow(20, 24, base_height))
     local line_height = textBoxLineHeight(title_face)
     local row_padding = 2 * verticalDefaultSpan() + Size.line.thin
-    menu.page_items = {}
-
-    local page_items = {}
-    local page_height = 0
-    for index, item in ipairs(menu.item_table) do
+    local header_height = ListMenu.sectionHeaderHeight(base_height, sectionHeaderLineHeight(base_height), row_padding)
+    local action_height = ListMenu.actionRowHeight(base_height, actionRowLineHeight(base_height), row_padding)
+    for _, item in ipairs(menu.item_table) do
         if isSectionHeader(item) then
-            item.height = ListMenu.sectionHeaderHeight(base_height, line_height, row_padding)
+            item.height = header_height
+        elseif isActionRow(item) then
+            item.height = action_height
         else
             local title_width = ListMenu.estimateItemTitleWidth(menu, item, base_height)
             local title_width_px = textWidth(getItemText(item), title_face, item.title_bold == true) * 1.08
@@ -701,19 +756,8 @@ function ListMenu.setupItemHeights(menu)
             local lines = title_lines + subtitle_lines
             item.height = math.max(preferredItemHeight(item, base_height, base_height), lines * line_height + row_padding)
         end
-
-        page_height = page_height + item.height
-        if page_height <= menu.available_height or #page_items == 0 then
-            table.insert(page_items, index)
-        else
-            table.insert(menu.page_items, page_items)
-            page_items = { index }
-            page_height = item.height
-        end
-        if index == #menu.item_table then
-            table.insert(menu.page_items, page_items)
-        end
     end
+    paginateItems(menu)
 end
 
 function ListMenu.setupGrid(menu)
@@ -998,11 +1042,19 @@ function ListMenu.updateItems(menu, select_number, no_recalculate_dimen)
             menu.item_dimen.h = item.height
         elseif isSectionHeader(item) then
             local base_height = menu._suwayomi_base_item_height or menu.item_dimen.h
-            local title_face = fontFace("cfont", fontSizeForRow(20, 24, base_height))
             local row_padding = 2 * verticalDefaultSpan() + Size.line.thin
             menu.item_dimen.h = ListMenu.sectionHeaderHeight(
                 base_height,
-                textBoxLineHeight(title_face),
+                sectionHeaderLineHeight(base_height),
+                row_padding
+            )
+            item.height = nil
+        elseif isActionRow(item) then
+            local base_height = menu._suwayomi_base_item_height or menu.item_dimen.h
+            local row_padding = 2 * verticalDefaultSpan() + Size.line.thin
+            menu.item_dimen.h = ListMenu.actionRowHeight(
+                base_height,
+                actionRowLineHeight(base_height),
                 row_padding
             )
             item.height = nil

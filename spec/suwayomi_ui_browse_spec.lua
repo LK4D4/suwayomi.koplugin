@@ -536,6 +536,7 @@ describe("suwayomi/ui/browse", function()
         assert.are.equal(complete_viewer, shown_dialog)
         assert.are.equal("textviewer", complete_viewer.renderer)
         assert.are.equal("tx:Extension details", complete_viewer.title)
+        assert.is_false(complete_viewer.show_menu)
         assert.are.equal(table.concat({
             "tx:Name: MangaDex",
             "tx:Language: English",

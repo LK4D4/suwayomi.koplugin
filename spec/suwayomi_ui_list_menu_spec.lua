@@ -873,4 +873,155 @@ describe("suwayomi/ui/list_menu", function()
         assert.is_nil(item.thumbnail_loading)
         assert.are.equal(0, menu._suwayomi_thumbnail_active_count)
     end)
+
+    it("renders action rows compactly and centered in fixed-height and variable-height menus", function()
+        package.loaded["suwayomi/ui/list_menu"] = nil
+        package.loaded["ui/widget/menu"] = nil
+        package.loaded["ui/geometry"] = nil
+        package.loaded["ui/widget/container/centercontainer"] = nil
+        package.loaded["ui/widget/container/leftcontainer"] = nil
+        package.preload["ui/geometry"] = function()
+            return {
+                new = function(_, options)
+                    options = options or {}
+                    function options:copy()
+                        local copied = {}
+                        for key, value in pairs(self) do
+                            copied[key] = value
+                        end
+                        return copied
+                    end
+                    function options:combine(other)
+                        return other or self
+                    end
+                    return options
+                end,
+            }
+        end
+        package.preload["ui/widget/container/centercontainer"] = function()
+            return {
+                new = function(_, options)
+                    options = options or {}
+                    options._widget_kind = "center"
+                    return options
+                end,
+            }
+        end
+        package.preload["ui/widget/container/leftcontainer"] = function()
+            return {
+                new = function(_, options)
+                    options = options or {}
+                    options._widget_kind = "left"
+                    return options
+                end,
+            }
+        end
+        package.preload["ui/widget/menu"] = function()
+            return {
+                new = function(_, options)
+                    options.inner_dimen = { w = 320, h = 385 }
+                    options.page = 1
+                    options.itemnumber = 1
+                    options.item_group = {
+                        clear = function(self)
+                            for index = #self, 1, -1 do
+                                self[index] = nil
+                            end
+                        end,
+                    }
+                    options.page_info = { resetLayout = function() end }
+                    options.return_button = { resetLayout = function() end }
+                    options.content_group = { resetLayout = function() end }
+                    options.updatePageInfo = function() end
+                    options.mergeTitleBarIntoLayout = function() end
+                    return options
+                end,
+            }
+        end
+        local ListMenu = require("suwayomi/ui/list_menu")
+
+        local fixed_menu = ListMenu.show({
+            title = "Extensions",
+            item_table = {
+                { text = "Updates (2)", is_section_header = true, select_enabled = false, title_bold = true },
+                { text = "Update all (2)", is_action_row = true, is_update_all_row = true, title_bold = true },
+                { text = "Alpha", subtitle = "English", thumbnail_placeholder = true },
+                { text = "Beta", subtitle = "English", thumbnail_placeholder = true },
+            },
+            fixed_item_heights = true,
+        })
+
+        local header_widget = fixed_menu.item_group[1]
+        local action_widget = fixed_menu.item_group[2]
+        local normal_widget = fixed_menu.item_group[3]
+
+        assert.is_true(header_widget.dimen.h < action_widget.dimen.h)
+        assert.is_true(action_widget.dimen.h < normal_widget.dimen.h)
+        assert.are.equal("left", header_widget._underline_container[1]._widget_kind)
+        assert.are.equal(header_widget.dimen.w, header_widget._underline_container[1].dimen.w)
+        assert.are.equal(header_widget.dimen.h - 1, header_widget._underline_container[1].dimen.h)
+        assert.are.equal("center", action_widget._underline_container[1]._widget_kind)
+        assert.are.equal(action_widget.dimen.w, action_widget._underline_container[1].dimen.w)
+        assert.are.equal(action_widget.dimen.h - 1, action_widget._underline_container[1].dimen.h)
+        assert.are.equal("center", action_widget._underline_container[1][1].alignment)
+        assert.is_true(action_widget._underline_container[1][1].bold)
+
+        local variable_menu = {
+            item_width = 320,
+            item_dimen = { h = 64 },
+            _suwayomi_base_item_height = 64,
+            available_height = 240,
+            items_max_lines = 3,
+            item_table = {
+                { text = "Updates (2)", is_section_header = true },
+                { text = "Update all (2)", is_update_all_row = true, title_bold = true },
+                { text = "Alpha", subtitle = "English", thumbnail_placeholder = true },
+            },
+        }
+        ListMenu.setupItemHeights(variable_menu)
+        assert.is_true(variable_menu.item_table[1].height < variable_menu.item_table[2].height)
+        assert.is_true(variable_menu.item_table[2].height < variable_menu.item_table[3].height)
+        assert.are.same({ { 1, 2, 3 } }, variable_menu.page_items)
+    end)
+
+    it("keeps section headers with their first child and packs consecutive empty headers together", function()
+        local ListMenu = require("suwayomi/ui/list_menu")
+
+        local orphan_menu = {
+            item_width = 320,
+            item_dimen = { h = 64 },
+            _suwayomi_base_item_height = 64,
+            item_height = 64,
+            available_height = 115,
+            items_max_lines = 3,
+            item_table = {
+                { text = "Updates (1)", is_section_header = true },
+                { text = "Alpha", subtitle = "English" },
+                { text = "Installed (1)", is_section_header = true },
+                { text = "Beta", subtitle = "English" },
+            },
+        }
+        ListMenu.setupFixedItemHeights(orphan_menu)
+        -- Header + first row fit on page 1 (<= 115); next header alone would fit,
+        -- but header + Beta would overflow, so Installed (1) moves to page 2.
+        assert.are.same({ { 1, 2 }, { 3, 4 } }, orphan_menu.page_items)
+
+        local empty_headers_menu = {
+            item_width = 320,
+            item_dimen = { h = 64 },
+            _suwayomi_base_item_height = 64,
+            item_height = 64,
+            available_height = 140,
+            items_max_lines = 3,
+            item_table = {
+                { text = "Updates (1)", is_section_header = true },
+                { text = "Alpha", subtitle = "English" },
+                { text = "Installed (0)", is_section_header = true },
+                { text = "Available (0)", is_section_header = true },
+            },
+        }
+        ListMenu.setupFixedItemHeights(empty_headers_menu)
+        -- Empty headers stay on page 1 when they fit individually without forcing a blank break.
+        assert.are.same({ { 1, 2, 3, 4 } }, empty_headers_menu.page_items)
+    end)
 end)

@@ -13,7 +13,7 @@ For each requirement, write down the precondition, user action or injected fault
 | Desktop KOReader with a real server | Actual menus, workers, reading, persistence, navigation, and restart | No Android permissions, physical sleep/wake, or e-ink usability |
 | Target device | Platform behavior under recorded controls | No claim about untested devices, routes, or crash causes |
 
-Ordinary specs stay offline, without a server, KOReader install, or personal library. Run sandbox checks only when a real integration or UI question warrants them. Follow the LuaJIT command in [AGENTS.md](../../AGENTS.md#tests-and-commands); plain Lua 5.1 lacks `ffi` and misses native archive and durable-storage boundaries.
+Ordinary specs stay offline, without a server, KOReader install, or personal library. Run sandbox checks only when a real integration or UI question warrants them. In headless Linux or cloud environments with `Xvfb`, agents can run desktop KOReader under `xvfb-run` via [the sandbox runbook](../sandbox.md) to capture and inspect real framebuffer screenshots (`ui screenshot`) when UI layout, sizing, alignment, or visual presentation changes. Use the sandbox server for normal flows, or a disposable loopback mock GraphQL server outside the checkout when testing synthetic catalog states such as extension updates. Keep headless desktop observations separate from physical e-ink device verification. Follow the LuaJIT command in [AGENTS.md](../../AGENTS.md#tests-and-commands); plain Lua 5.1 lacks `ffi` and misses native archive and durable-storage boundaries.
 
 ## Run the relevant path
 

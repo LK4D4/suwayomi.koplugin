@@ -11,7 +11,7 @@ The shipped launcher supports **Linux x86_64**: native Linux, Windows with [WSLg
 Provide these prerequisites in that Linux environment:
 
 - [Python 3.9+](https://www.python.org/downloads/). The Python tooling uses only the standard library; no pip packages are required.
-- A working graphical session and the system dependencies needed by the pinned [KOReader desktop Linux](https://github.com/koreader/koreader/wiki/Installation-on-desktop-Linux) release. KOReader v2026.07.1 uses SDL3 and bundles its SDL3 shared library; the sandbox does not require a separate SDL2 installation. A shell alone is not a display. Use the distribution's documented dependencies when provisioning the environment, and inspect the sandbox's private `logs/reader.log` for missing libraries or display initialization failures.
+- A working graphical session (or `xvfb-run` from the `xvfb` package on headless Linux/cloud machines) and the system dependencies needed by the pinned [KOReader desktop Linux](https://github.com/koreader/koreader/wiki/Installation-on-desktop-Linux) release. KOReader v2026.07.1 uses SDL3 and bundles its SDL3 shared library; the sandbox does not require a separate SDL2 installation. A bare shell without a display or `Xvfb` cannot start KOReader. Install `xdotool` optionally if you need pagination or native reader input. Use the distribution's documented dependencies when provisioning the environment, and inspect the sandbox's private `logs/reader.log` for missing libraries or display initialization failures.
 - HTTPS access for setup to fetch the pinned [KOReader releases](https://github.com/koreader/koreader/releases) and [Suwayomi releases](https://github.com/Suwayomi/Suwayomi-Server/releases). See [Suwayomi installation guidance](https://github.com/Suwayomi/Suwayomi-Server#downloading-and-running-the-app) for upstream requirements.
 
 [scripts/sandbox.py](../scripts/sandbox.py) owns the release pins and download selection; `sandbox.json` records the installed versions. The scripts download application releases but do not install OS packages or change firewall, routing, DNS, or other network configuration. Provision missing prerequisites separately.
@@ -76,6 +76,14 @@ python3 scripts/sandbox.py --root "$ROOT" status
 ```
 
 If SDL display selection is necessary, prefix the reader command with `SDL_VIDEODRIVER=x11` or `SDL_VIDEODRIVER=wayland`, only when that driver and display are available. Keep the existing `DISPLAY` or `WAYLAND_DISPLAY` from the graphical session. The launcher does not create a desktop or display server.
+
+On headless Linux or cloud machines without a desktop session, launch the reader under `xvfb-run`:
+
+```sh
+xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/sandbox.py --root "$ROOT" run reader
+```
+
+When sending input with `xdotool` to an `xvfb-run` reader, read both `DISPLAY` and `XAUTHORITY` from the reader process's `/proc/<pid>/environ` matched by `KO_HOME`.
 
 `status` reports running/stopped state, not readiness. A spawned PID, open TCP port, or HTTP acknowledgment alone is not readiness or a successful plugin request. Report startup failure directly. `stop` targets only sandbox-owned services; never stop another application to free a port.
 
