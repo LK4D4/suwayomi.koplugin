@@ -86,6 +86,17 @@ local function stubDependencies(options)
                 }
                 return { kind = "extension-search-prompt" }
             end,
+            showConfirm = function(confirm_options)
+                ui_calls.confirm = confirm_options
+                return { kind = "confirm-dialog" }
+            end,
+            showExtensionDetails = function(extension, details_options)
+                ui_calls.extension_details = {
+                    extension = extension,
+                    options = details_options,
+                }
+                return { kind = "extension-details" }
+            end,
         }
     end
 
@@ -296,7 +307,7 @@ describe("suwayomi/browse/extensions", function()
         assert.are.equal(tracked[1].menu, tracked[3].menu)
     end)
 
-    it("clears active extension search when closing filtered results", function()
+    it("clears active extension search on first close and resets query when menu closes", function()
         local extensions = loadExtensions()
         local controller = buildController(extensions)
 
@@ -315,6 +326,40 @@ describe("suwayomi/browse/extensions", function()
         assert.is_true(ui_calls.updated_extensions_menu.options.on_close())
         assert.are.equal("", controller.current_extension_search_query)
         assert.are.equal(2, #ui_calls.updated_extensions_menu.extensions)
+        assert.is_nil(ui_calls.updated_extensions_menu.options.on_close)
+        assert.is_not_nil(controller.current_extensions_menu)
+
+        ui_calls.updated_extensions_menu.options.close_callback()
+        assert.is_nil(controller.current_extensions_menu)
+        assert.is_nil(controller.current_extension_search_query)
+    end)
+
+    it("clears stale search query when Extensions menu closes directly and ignores replaced menus", function()
+        local extensions = loadExtensions()
+        local controller = buildController(extensions)
+
+        controller:showFetchedExtensions({
+            ok = true,
+            extensions = {
+                { pkg_name = "pkg.orchid", name = "Orchid Gate", is_installed = true },
+                { pkg_name = "pkg.quartz", name = "Quartz Node", is_installed = false },
+            },
+        }, { credentials = { server_url = "https://suwayomi.example" } })
+
+        local first_close_callback = ui_calls.extensions_menu.options.close_callback
+        controller.title_menu_options.onSelect({ id = "search_extensions" })
+        ui_calls.extension_search_prompt.onSearch("quartz")
+
+        local replacement_menu = { kind = "replacement-menu" }
+        controller.current_extensions_menu = replacement_menu
+        first_close_callback()
+        assert.are.equal(replacement_menu, controller.current_extensions_menu)
+        assert.are.equal("quartz", controller.current_extension_search_query)
+
+        controller.current_extensions_menu = ui_calls.updated_extensions_menu.menu
+        ui_calls.updated_extensions_menu.options.close_callback()
+        assert.is_nil(controller.current_extensions_menu)
+        assert.is_nil(controller.current_extension_search_query)
     end)
 
     it("keeps searched extension visible and focused after install moves it to installed", function()
@@ -423,10 +468,11 @@ describe("suwayomi/browse/extensions", function()
         assert.is_nil(ui_calls.updated_extensions_menu.options.show_empty_extension_sections)
     end)
 
-    it("opens extension list fetches as a new menu", function()
+    it("opens extension list fetches as a new menu and resets stale search query", function()
         local extensions = loadExtensions()
         local started
         local controller = buildController(extensions, {
+            current_extension_search_query = "stale",
             startExtensionWorker = function(_, credentials, request, options)
                 started = {
                     credentials = credentials,
@@ -438,6 +484,7 @@ describe("suwayomi/browse/extensions", function()
 
         controller:showExtensions()
 
+        assert.is_nil(controller.current_extension_search_query)
         assert.are.equal("fetch", started.request.action)
         assert.is_true(started.options.force_new)
     end)
@@ -591,11 +638,12 @@ describe("suwayomi/browse/extensions", function()
         assert.are.equal("https://suwayomi.example", started.credentials.server_url)
     end)
 
-    it("starts uninstall actions from installed extension action menus", function()
+    it("confirms before uninstalling an extension and captures credentials", function()
         local extensions = loadExtensions()
         local started
+        local original_credentials = { server_url = "https://suwayomi.example" }
         local controller = buildController(extensions, {
-            current_extension_credentials = { server_url = "https://suwayomi.example" },
+            current_extension_credentials = original_credentials,
             startExtensionWorker = function(_, credentials, request, options)
                 started = {
                     credentials = credentials,
@@ -613,10 +661,42 @@ describe("suwayomi/browse/extensions", function()
 
         ui_calls.extension_actions.onSelect("uninstall")
 
+        assert.is_nil(started)
+        assert.is_table(ui_calls.confirm)
+        assert.are.equal('tx:Uninstall "MangaDex"?', ui_calls.confirm.text)
+        assert.are.equal("ctx:extension action:Uninstall", ui_calls.confirm.ok_text)
+        assert.are.equal("tx:Cancel", ui_calls.confirm.cancel_text)
+
+        controller.current_extension_credentials = { server_url = "https://changed.example" }
+        ui_calls.confirm.ok_callback()
+
         assert.are.equal("uninstall", started.request.action)
         assert.are.equal("pkg.mangadex", started.request.pkg_name)
         assert.are.equal("https://suwayomi.example", started.credentials.server_url)
         assert.are.equal("tx:Uninstalling extension...", started.options.loading_message)
+    end)
+
+    it("opens extension details from extension action menus without starting a worker", function()
+        local extensions = loadExtensions()
+        local worker_called = false
+        local controller = buildController(extensions, {
+            current_extension_credentials = { server_url = "https://suwayomi.example" },
+            startExtensionWorker = function()
+                worker_called = true
+            end,
+        })
+        local extension = {
+            pkg_name = "pkg.mangadex",
+            name = "MangaDex",
+            lang = "en",
+            is_installed = true,
+        }
+
+        controller:showExtensionActions(extension)
+        ui_calls.extension_actions.onSelect("details")
+
+        assert.is_false(worker_called)
+        assert.are.equal(extension, ui_calls.extension_details.extension)
     end)
 
     it("uses translated fallback title for extension action menus", function()

@@ -102,6 +102,9 @@ msgstr ""
 "旧的已读状态不会触发删除。没有下载文件的读完章节仍计入保留数量，但之后下载的"
 "文件不会因之前的读完记录而被删除。"
 
+msgid "APK"
+msgstr ""
+
 #, fuzzy
 msgid "About Library"
 msgstr "书架"
@@ -687,6 +690,11 @@ msgstr "降序"
 msgid "Details"
 msgstr "详情"
 
+#, fuzzy
+msgctxt "extension action"
+msgid "Details"
+msgstr "详情"
+
 msgid "Don't ask again"
 msgstr "不再询问"
 
@@ -831,6 +839,10 @@ msgstr "排除"
 
 msgctxt "extension title"
 msgid "Extension"
+msgstr "扩展"
+
+#, fuzzy
+msgid "Extension details"
 msgstr "扩展"
 
 msgid "Extension install succeeded, but extension list refresh failed: %1"
@@ -979,6 +991,9 @@ msgstr ""
 "为读完并关闭章节，或您在插件中手动将章节标为已读后，该章节才会计入。已打开的"
 "章节不会被删除。“关闭”只停用此设置。"
 
+msgid "Language"
+msgstr ""
+
 msgctxt "source mode"
 msgid "Latest"
 msgstr "最新"
@@ -1121,6 +1136,12 @@ msgstr ""
 "据和备份。将章节标为未读会取消待执行的删除。新的“下载”或“重试”操作在请求被接"
 "受后也会取消删除；失败的请求和自动下载不会取消删除。"
 
+msgid "NSFW"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
 msgid "Never ask"
 msgstr "从不询问"
 
@@ -1136,6 +1157,9 @@ msgstr "下一页"
 
 msgid "Next retry: %1"
 msgstr "下次重试：%1"
+
+msgid "No"
+msgstr ""
 
 msgid "No actions available"
 msgstr "没有可用操作"
@@ -1279,6 +1303,9 @@ msgstr "打开下一个未读章节"
 msgid "Overwrite saved filter \"%1\"?"
 msgstr "要覆盖已保存的筛选器“%1”吗？"
 
+msgid "Package"
+msgstr ""
+
 msgid "Parallel chapter downloads"
 msgstr "并行章节下载"
 
@@ -1375,6 +1402,9 @@ msgstr "正在从书架移除..."
 
 msgid "Reopen the chapter list and try again."
 msgstr "请重新打开章节列表并重试。"
+
+msgid "Repository"
+msgstr ""
 
 msgid "Reset filters"
 msgstr "重置筛选器"
@@ -1734,6 +1764,10 @@ msgctxt "extension action"
 msgid "Uninstall"
 msgstr "卸载"
 
+#, fuzzy
+msgid "Uninstall \"%1\"?"
+msgstr "卸载"
+
 msgid "Uninstalling extension..."
 msgstr "正在卸载扩展..."
 
@@ -1792,6 +1826,10 @@ msgstr "正在校验下载"
 msgid "Verifying next chapter…"
 msgstr ""
 
+#, fuzzy
+msgid "Version"
+msgstr "扩展"
+
 msgid "View"
 msgstr ""
 
@@ -1814,6 +1852,10 @@ msgid ""
 msgstr ""
 "自动下载设为 5 时，若前 5 个未读章节中已有 2 章下载完成，则只添加 3 章。“下载"
 "接下来 5 章”则可以再添加 5 章。"
+
+#, fuzzy
+msgid "Yes"
+msgstr "是"
 
 msgid "You can continue."
 msgstr "你可以继续。"

@@ -107,6 +107,9 @@ msgid ""
 "later is not deleted for that earlier finish."
 msgstr ""
 
+msgid "APK"
+msgstr ""
+
 msgid "About Library"
 msgstr ""
 
@@ -666,6 +669,10 @@ msgstr ""
 msgid "Details"
 msgstr ""
 
+msgctxt "extension action"
+msgid "Details"
+msgstr ""
+
 msgid "Don't ask again"
 msgstr "Ne kérdezze újra"
 
@@ -807,6 +814,9 @@ msgstr ""
 
 msgctxt "extension title"
 msgid "Extension"
+msgstr ""
+
+msgid "Extension details"
 msgstr ""
 
 msgid "Extension install succeeded, but extension list refresh failed: %1"
@@ -954,6 +964,9 @@ msgid ""
 "not deleted. Off disables only this setting."
 msgstr ""
 
+msgid "Language"
+msgstr ""
+
 msgctxt "source mode"
 msgid "Latest"
 msgstr ""
@@ -1088,6 +1101,12 @@ msgid ""
 "cancels it once accepted; failed requests and automatic downloads do not."
 msgstr ""
 
+msgid "NSFW"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
 msgid "Never ask"
 msgstr ""
 
@@ -1101,6 +1120,9 @@ msgid "Next page"
 msgstr ""
 
 msgid "Next retry: %1"
+msgstr ""
+
+msgid "No"
 msgstr ""
 
 msgid "No actions available"
@@ -1239,6 +1261,9 @@ msgstr ""
 msgid "Overwrite saved filter \"%1\"?"
 msgstr ""
 
+msgid "Package"
+msgstr ""
+
 msgid "Parallel chapter downloads"
 msgstr ""
 
@@ -1331,6 +1356,9 @@ msgid "Removing from library..."
 msgstr ""
 
 msgid "Reopen the chapter list and try again."
+msgstr ""
+
+msgid "Repository"
 msgstr ""
 
 msgid "Reset filters"
@@ -1680,6 +1708,9 @@ msgctxt "extension action"
 msgid "Uninstall"
 msgstr ""
 
+msgid "Uninstall \"%1\"?"
+msgstr ""
+
 msgid "Uninstalling extension..."
 msgstr ""
 
@@ -1738,6 +1769,9 @@ msgstr ""
 msgid "Verifying next chapter…"
 msgstr ""
 
+msgid "Version"
+msgstr ""
+
 msgid "View"
 msgstr ""
 
@@ -1755,6 +1789,9 @@ msgstr ""
 msgid ""
 "With auto-download set to 5, if 2 of the first 5 unread chapters are already "
 "downloaded, only 3 are added. Download next 5 can add 5 more."
+msgstr ""
+
+msgid "Yes"
 msgstr ""
 
 msgid "You can continue."
