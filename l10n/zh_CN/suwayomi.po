@@ -1635,8 +1635,8 @@ msgstr "Suwayomi"
 msgid "Suwayomi Chapters"
 msgstr "Suwayomi 章节"
 
-msgid "Suwayomi Client v1.4.3"
-msgstr "Suwayomi 客户端 v1.4.3"
+msgid "Suwayomi Client v1.5.0"
+msgstr "Suwayomi 客户端 v1.5.0"
 
 msgid "Suwayomi Downloads"
 msgstr "Suwayomi 下载"
