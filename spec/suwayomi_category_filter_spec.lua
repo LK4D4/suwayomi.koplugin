@@ -457,4 +457,256 @@ describe("suwayomi library category filter (Issue #83)", function()
             assert.are.equal("All manga", choices_one_unfiltered[1].name)
         end)
     end)
+
+    describe("SuwayomiClient showCategoriesToLoad", function()
+        local function makeHarness(options)
+            options = options or {}
+            local settings = require("suwayomi/settings")
+            local store = require("spec/support/checked_queue_settings")():getStore()
+            settings:setStore(store)
+            local credentials = { server_url = "https://server.example" }
+            settings:save(credentials)
+            if options.initial_filter ~= nil then
+                settings:saveLibraryCategoryFilter(credentials, options.initial_filter)
+            end
+            if options.cached_categories then
+                settings:saveLibraryCache(credentials, {
+                    manga = {},
+                    categories = options.cached_categories,
+                })
+            end
+
+            local messages = {}
+            local started_jobs = {}
+            local tracked_screens = {}
+            local opened_picker
+            local updated_menus = 0
+            local plugin = {
+                suwayomi_host_retired = false,
+                showMessage = function(_, message)
+                    messages[#messages + 1] = message
+                end,
+                isSuwayomiScreenActive = function()
+                    return true
+                end,
+            }
+            local ui = {
+                showCategoriesToLoadMenu = function(menu_options)
+                    opened_picker = menu_options
+                    return menu_options
+                end,
+                updateLibraryCategoryMenu = function()
+                    updated_menus = updated_menus + 1
+                end,
+            }
+            local SuwayomiClient = require("suwayomi/client")
+            local client = SuwayomiClient:new({
+                settings = settings,
+                plugin = plugin,
+                ui = ui,
+            })
+            client.getNetworkRequestJob = function()
+                return {
+                    start = function(job_options)
+                        if options.start_error then
+                            error(options.start_error)
+                        end
+                        if options.start_inactive then
+                            return nil
+                        end
+                        local job = { options = job_options }
+                        started_jobs[#started_jobs + 1] = job
+                        return job
+                    end,
+                    cancel = function() end,
+                }
+            end
+            client.getTitleBarMenuOptions = function(_, title_options)
+                return title_options
+            end
+            client.trackScreen = function(_, name, widget)
+                tracked_screens[#tracked_screens + 1] = { name = name, widget = widget }
+            end
+            local session = {
+                credentials = credentials,
+                scope = settings:normalizeEndpointScope(credentials.server_url),
+                category_filter = options.initial_filter,
+                listing = {
+                    manga = {},
+                    categories = options.cached_categories or {},
+                },
+                category_menu = { id = "library-categories" },
+            }
+            client.library_session = session
+
+            return {
+                client = client,
+                settings = settings,
+                store = store,
+                credentials = credentials,
+                session = session,
+                messages = messages,
+                started_jobs = started_jobs,
+                tracked_screens = tracked_screens,
+                getPicker = function()
+                    return opened_picker
+                end,
+                getUpdatedMenus = function()
+                    return updated_menus
+                end,
+            }
+        end
+
+        it("fetches categories, saves filter changes, and refreshes the active library session", function()
+            local h = makeHarness({ initial_filter = { "1" } })
+            local extra_calls = {}
+
+            h.client:showCategoriesToLoad(h.session, {
+                on_apply = function(selected_ids, changed)
+                    extra_calls[#extra_calls + 1] = { selected_ids = selected_ids, changed = changed }
+                end,
+            })
+
+            assert.are.equal(1, #h.started_jobs)
+            assert.are.equal("fetch_categories", h.started_jobs[1].options.request.action)
+
+            h.started_jobs[1].options.on_finish({
+                ok = true,
+                categories = {
+                    { id = "1", name = "Action" },
+                    { id = "2", name = "Comedy" },
+                },
+            })
+
+            local picker = h.getPicker()
+            assert.is_table(picker)
+            assert.are.same({ "1" }, picker.current_filter)
+            assert.are.equal(2, #picker.categories)
+            assert.are.equal("categories-to-load", h.tracked_screens[1].name)
+
+            picker.on_apply({ "1", "2" })
+
+            assert.are.same({ "1", "2" }, h.settings:loadLibraryCategoryFilter(h.credentials))
+            assert.are.equal(2, #h.started_jobs)
+            assert.are.equal("fetch_library_snapshot", h.started_jobs[2].options.request.action)
+            assert.are.same({ "1", "2" }, h.started_jobs[2].options.request.category_filter)
+            assert.are.same({ { selected_ids = { "1", "2" }, changed = true } }, extra_calls)
+            assert.are.equal(0, #h.messages)
+            assert.are.equal(1, h.getUpdatedMenus())
+        end)
+
+        it("treats clearing the filter as success even when saveLibraryCategoryFilter returns nil, nil", function()
+            local h = makeHarness({ initial_filter = { "1" } })
+            local extra_calls = {}
+
+            h.client:showCategoriesToLoad(h.session, {
+                on_apply = function(selected_ids, changed)
+                    extra_calls[#extra_calls + 1] = { selected_ids = selected_ids, changed = changed }
+                end,
+            })
+            h.started_jobs[1].options.on_finish({
+                ok = true,
+                categories = { { id = "1", name = "Action" } },
+            })
+
+            h.getPicker().on_apply(nil)
+
+            assert.is_nil(h.settings:loadLibraryCategoryFilter(h.credentials))
+            assert.are.equal(2, #h.started_jobs)
+            assert.are.equal("fetch_library_snapshot", h.started_jobs[2].options.request.action)
+            assert.is_nil(h.started_jobs[2].options.request.category_filter)
+            assert.are.same({ { selected_ids = nil, changed = true } }, extra_calls)
+            assert.are.equal(0, #h.messages)
+        end)
+
+        it("skips library refresh when the selected filter is unchanged", function()
+            local h = makeHarness({ initial_filter = { "1", "2" } })
+            local extra_calls = {}
+
+            h.client:showCategoriesToLoad(h.session, {
+                on_apply = function(selected_ids, changed)
+                    extra_calls[#extra_calls + 1] = { selected_ids = selected_ids, changed = changed }
+                end,
+            })
+            h.started_jobs[1].options.on_finish({
+                ok = true,
+                categories = {
+                    { id = "1", name = "Action" },
+                    { id = "2", name = "Comedy" },
+                },
+            })
+
+            h.getPicker().on_apply({ "1", "2" })
+
+            assert.are.equal(1, #h.started_jobs)
+            assert.are.same({ { selected_ids = { "1", "2" }, changed = false } }, extra_calls)
+            assert.are.equal(0, #h.messages)
+        end)
+
+        it("shows the save error and skips refresh when saving the filter fails", function()
+            local h = makeHarness({ initial_filter = { "1" } })
+            local extra_calls = {}
+
+            h.client:showCategoriesToLoad(h.session, {
+                on_apply = function(selected_ids, changed)
+                    extra_calls[#extra_calls + 1] = { selected_ids = selected_ids, changed = changed }
+                end,
+            })
+            h.started_jobs[1].options.on_finish({
+                ok = true,
+                categories = {
+                    { id = "1", name = "Action" },
+                    { id = "2", name = "Comedy" },
+                },
+            })
+
+            h.store.saveKey = function()
+                return nil, "write_failed"
+            end
+
+            h.getPicker().on_apply({ "2" })
+
+            assert.are.same({ "write_failed" }, h.messages)
+            assert.are.equal(1, #h.started_jobs)
+            assert.are.same({}, extra_calls)
+            assert.are.same({ "1" }, h.settings:loadLibraryCategoryFilter(h.credentials))
+        end)
+
+        it("falls back to cached categories when fetch fails or job launch is inactive", function()
+            local cached = { { id = "3", name = "Drama" } }
+            local h_fetch_fail = makeHarness({ cached_categories = cached })
+            h_fetch_fail.client:showCategoriesToLoad(h_fetch_fail.session)
+            h_fetch_fail.started_jobs[1].options.on_finish({ ok = false })
+
+            assert.is_table(h_fetch_fail.getPicker())
+            assert.are.same(cached, h_fetch_fail.getPicker().categories)
+            assert.are.equal(0, #h_fetch_fail.messages)
+
+            local h_inactive = makeHarness({ cached_categories = cached, start_inactive = true })
+            local menu = h_inactive.client:showCategoriesToLoad(h_inactive.session)
+
+            assert.is_table(menu)
+            assert.are.same(cached, menu.categories)
+            assert.are.equal(0, #h_inactive.messages)
+        end)
+
+        it("reports an error when categories cannot be fetched and no cache exists", function()
+            local h_fetch_fail = makeHarness()
+            h_fetch_fail.client:showCategoriesToLoad(h_fetch_fail.session)
+            h_fetch_fail.started_jobs[1].options.on_finish({ ok = false })
+
+            assert.is_nil(h_fetch_fail.getPicker())
+            assert.are.same({
+                "Could not load categories from server, and no cached categories are available.",
+            }, h_fetch_fail.messages)
+
+            local h_start_err = makeHarness({ start_error = "spawn_failed" })
+            h_start_err.client:showCategoriesToLoad(h_start_err.session)
+
+            assert.is_nil(h_start_err.getPicker())
+            assert.are.same({
+                "Could not load categories from server, and no cached categories are available.",
+            }, h_start_err.messages)
+        end)
+    end)
 end)
