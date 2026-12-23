@@ -344,7 +344,8 @@ function I18n.join(parts, separator_msgid)
             table.insert(rendered, tostring(part))
         end
     end
-    return table.concat(rendered, I18n.t(separator_msgid or " "))
+    local separator = separator_msgid and I18n.t(separator_msgid) or " "
+    return table.concat(rendered, separator)
 end
 
 function I18n.reset()

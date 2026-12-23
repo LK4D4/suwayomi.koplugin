@@ -6,7 +6,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Suwayomi Client for KOReader 1.0.4\n"
-"Report-Msgid-Bugs-To: https://github.com/Suwayomi/Suwayomi-Server/issues\n"
+"Report-Msgid-Bugs-To: https://github.com/LK4D4/suwayomi.koplugin/issues\n"
 "POT-Creation-Date: 1970-01-01 00:00+0000\n"
 "PO-Revision-Date: 1970-01-01 00:00+0000\n"
 "Last-Translator: Automatically generated\n"
@@ -16,9 +16,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-
-msgid " "
-msgstr " "
 
 msgid " (Ch. %1)"
 msgstr "（第 %1 章）"
