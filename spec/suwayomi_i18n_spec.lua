@@ -227,6 +227,14 @@ describe("suwayomi/i18n", function()
         assert.are.equal("Readtx: | Queued", i18n.join({ "Read", nil, "", "Queued" }, " | "))
     end)
 
+    it("joins non-empty labels with an untranslated space by default", function()
+        installGettext("tx:")
+
+        local i18n = require("suwayomi/i18n")
+
+        assert.are.equal("Read Queued", i18n.join({ "Read", nil, "", "Queued" }))
+    end)
+
     it("falls back to identity gettext and internal template when KOReader modules are missing", function()
         local i18n = require("suwayomi/i18n")
 

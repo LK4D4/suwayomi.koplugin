@@ -3,6 +3,7 @@ set -euo pipefail
 
 domain="suwayomi"
 template="l10n/templates/$domain.pot"
+bugs_address="https://github.com/LK4D4/suwayomi.koplugin/issues"
 locales=(
     ar
     de
@@ -52,6 +53,7 @@ normalize_po_header() {
     plural="$(plural_forms "$locale")"
     normalize_line_endings "$po"
     sed -i \
+        -e "s|Report-Msgid-Bugs-To: .*|Report-Msgid-Bugs-To: ${bugs_address}\\\\n\"|" \
         -e 's/PO-Revision-Date: .*/PO-Revision-Date: 1970-01-01 00:00+0000\\n"/' \
         -e 's/POT-Creation-Date: .*/POT-Creation-Date: 1970-01-01 00:00+0000\\n"/' \
         -e 's/Content-Type: text\/plain; charset=.*/Content-Type: text\/plain; charset=UTF-8\\n"/' \
@@ -76,7 +78,7 @@ xgettext \
     --no-location \
     --package-name="Suwayomi Client for KOReader" \
     --package-version="1.5.1" \
-    --msgid-bugs-address="https://github.com/Suwayomi/Suwayomi-Server/issues" \
+    --msgid-bugs-address="$bugs_address" \
     --keyword=_ \
     --keyword=I18n.t:1 \
     --keyword=I18n.f:1 \
